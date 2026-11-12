@@ -645,7 +645,8 @@ public class WebSocketManager internal constructor(
             }
             if (added.isNotEmpty()) {
                 ensureConnectedLocked()
-                sendEventTypesLocked(webSocket, added)
+                // Auth replays every counted type (resubscribeAllLocked).
+                if (statusFlow.value == ConnectionStatus.CONNECTED) sendEventTypesLocked(webSocket, added)
             }
         }
     }
@@ -760,7 +761,12 @@ public class WebSocketManager internal constructor(
                     pending.cancel()
                 } else {
                     ensureConnectedLocked()
-                    sendPathWatchLocked(webSocket, path)
+                    // Before auth the server answers "watch" with "not
+                    // authenticated" and no requestId, which reads as a dead
+                    // connection: the socket was cancelled and the reconnect
+                    // backoff outlasted the caller (Gobi Android's home chart,
+                    // 2026-11-12). Auth replays every counted path.
+                    if (statusFlow.value == ConnectionStatus.CONNECTED) sendPathWatchLocked(webSocket, path)
                 }
             }
         }
@@ -1079,7 +1085,11 @@ public class WebSocketManager internal constructor(
             cancelIdleTimerLocked()
             chartHistoryWatches[watchId] = ChartWatch(target, kind, objectId)
             ensureConnectedLocked()
-            sendMessage(watchChartHistoryMsg(watchId, target, kind, objectId))
+            // The frame carries no requestId, so a pre-auth refusal would drop
+            // the socket. Auth replays every registered chart watch.
+            if (statusFlow.value == ConnectionStatus.CONNECTED) {
+                sendMessage(watchChartHistoryMsg(watchId, target, kind, objectId))
+            }
         }
         return watchId
     }
