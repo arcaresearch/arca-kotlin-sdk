@@ -1709,4 +1709,37 @@ class ModelDecodingTest {
         assertEquals("hl:0:BTC", resp.market)
         assertTrue(resp.funding.isEmpty())
     }
+
+    /**
+     * A venue close that is not a liquidation (the paper venue sweeping a
+     * position smaller than one lot) decodes with its reason, so an app can
+     * tell it from a liquidation without inferring from size and fee.
+     */
+    @Test
+    fun fillDecodesCloseReason() {
+        fun fill(extra: String) = arcaJson.decodeFromString<Fill>(
+            """
+            {
+                "id": "ple_sweep", "operationId": "opr_sweep", "market": "hl:0:PUMP",
+                "side": "sell", "size": "0.6", "price": "0.0026885", "fee": "0",
+                "resultingPosition": { "side": "long", "size": "0", "leverage": 10 },
+                "isLiquidation": true, "createdAt": "2026-11-19T17:58:01.000000Z"$extra
+            }
+            """,
+        )
+
+        val sweep = fill(""", "closeReason": "dust_sweep"""")
+        assertEquals("dust_sweep", sweep.closeReason)
+        assertTrue(sweep.isDustSweep)
+        assertEquals(null, sweep.liquidationKind)
+
+        val adl = fill(""", "closeReason": "adl", "liquidationKind": "adl"""")
+        assertEquals("adl", adl.closeReason)
+        assertTrue(!adl.isDustSweep)
+
+        // Older fills and paper margin liquidations carry no reason.
+        val unstamped = fill("")
+        assertEquals(null, unstamped.closeReason)
+        assertTrue(!unstamped.isDustSweep)
+    }
 }

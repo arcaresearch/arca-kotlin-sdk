@@ -297,12 +297,29 @@ public data class Fill(
     /** Trigger price of the originating order. Present only for trigger orders. */
     public val triggerPx: String? = null,
     /**
-     * Classification of an [isLiquidation] fill: "liquidation" (margin call)
-     * or "adl" (backstop / auto-deleverage close). Absent on liquidations
-     * recorded before the venue method was stamped.
+     * Classification of an [isLiquidation] fill that was a margin
+     * liquidation: "liquidation" (margin call) or "adl" (backstop /
+     * auto-deleverage close). Absent on liquidations recorded before the
+     * venue method was stamped, and on a venue close that was not a
+     * liquidation (see [closeReason]).
      */
     public val liquidationKind: String? = null,
-)
+    /**
+     * Why the venue closed the position on an [isLiquidation] fill:
+     * "liquidation" or "adl" (the account could not carry it), "delisted"
+     * (the market was delisted and the position settled), or "dust_sweep"
+     * (the paper venue closed a position smaller than one lot, at the mark,
+     * with no fee). `null` when the venue recorded no reason; treat that as a
+     * liquidation.
+     */
+    public val closeReason: String? = null,
+) {
+    /**
+     * True when the venue closed dust on its own: housekeeping, not a
+     * liquidation. Do not notify the user that they were liquidated.
+     */
+    public val isDustSweep: Boolean get() = closeReason == "dust_sweep"
+}
 
 @Serializable
 public data class FillListResponse(
