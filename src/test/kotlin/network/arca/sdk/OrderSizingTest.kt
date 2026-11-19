@@ -10,6 +10,15 @@ class OrderSizingTest {
         assertEquals("123456789.123456789", normalizedReductionSize("123456789.123456789", "1", 9))
         assertEquals("2", normalizedReductionSize("5", "0.5", 0))
     }
+    // The unclosable 0.6 PUMP position (2026-11-15): a full close rounded down to the lot
+    // threw for a position under one lot and left the sub-lot part of a larger one open.
+    @Test fun fullReductionReturnsThePositionSizeUnrounded() {
+        assertEquals("0.6", normalizedReductionSize("0.6", "1", 0))
+        assertEquals("37313101.6", normalizedReductionSize("37313101.6", "1.0", 0))
+        assertEquals("3", normalizedReductionSize("3.000", "1", 5))
+        assertEquals("18656550", normalizedReductionSize("37313101.6", "0.5", 0))
+        assertThrows(IllegalArgumentException::class.java) { normalizedReductionSize("0.6", "0.5", 0) }
+    }
     @Test fun invalidAndSubLotInputsFailClosed() {
         for (size in listOf("0", "-1", "NaN", "1junk", "1e9", " 1"))
             assertThrows(IllegalArgumentException::class.java) { normalizedReductionSize(size, "1", 5) }
