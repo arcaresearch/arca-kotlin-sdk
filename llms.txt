@@ -493,7 +493,9 @@ setPositionTpsl / setStopLoss / setTakeProfit leg closes the WHOLE position by d
 
 openWithBracket(...) opens a position and attaches its reduce-only TP/SL triggers as a
 linked normalTpsl bracket: one signature links the legs (NOT globally all-or-none — HL
-only guarantees whole-payload rejection for pre-validation failures). normalTpsl is a
+only guarantees whole-payload rejection for pre-validation failures). If the venue
+refuses the ENTRY, the call throws the venue's rejection (a 4xx carrying its reason) and
+the operation is failed: no leg was placed, on Hyperliquid or the paper venue. normalTpsl is a
 FIXED-SIZE parent-order bracket: each trigger child defaults to the ENTRY's size (NOT a
 whole-position sizeToMax trigger); pass takeProfitSz/stopLossSz for a smaller
 partial-close child. The trigger legs arm only when the entry fills; until then a child
