@@ -43,7 +43,7 @@ public class OperationHandle<R : OperationResponse> internal constructor(
     private val settledDeferred: Deferred<R> by lazy { scope.async {
         val response = submittedDeferred.await()
         throwIfOperationFailed(response.operation)
-        if (response.operation.state != OperationState.PENDING) {
+        if (response.operation.state.isTerminal) {
             response
         } else {
             val completed = waitForSettlement(response.operation.id.value)
@@ -56,7 +56,7 @@ public class OperationHandle<R : OperationResponse> internal constructor(
         val response = submittedDeferred.await()
         throwIfOperationFailed(response.operation)
         // A known terminal HTTP response stays readable after client close.
-        if (response.operation.state != OperationState.PENDING) return response
+        if (response.operation.state.isTerminal) return response
         return settledDeferred.await()
     }
 

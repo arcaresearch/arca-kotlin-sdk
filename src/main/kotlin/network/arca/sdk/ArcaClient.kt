@@ -381,8 +381,17 @@ public class ArcaClient(
         /** HTTP header carrying the SDK's advertised capabilities (comma-separated). */
         public const val CLIENT_CAPABILITIES_HEADER: String = "X-Arca-Client-Capabilities"
 
-        /** Capabilities this SDK advertises to the server over REST and the WS `auth` message. */
-        public val ADVERTISED_CAPABILITIES: List<String> = listOf("server-authoritative-pricing")
+        /**
+         * Capabilities this SDK advertises to the server over REST and the WS `auth` message.
+         *
+         * `open-operation-states` says this SDK decodes an operation in any state,
+         * including ones it has no constant for ([network.arca.sdk.models.OperationState.UNKNOWN]).
+         * To a client that advertises capabilities without it, the server reports a
+         * `pending_review` operation as `pending`, because SDK versions before it failed to
+         * decode the whole response.
+         */
+        public val ADVERTISED_CAPABILITIES: List<String> =
+            listOf("server-authoritative-pricing", "open-operation-states")
 
         private val TRANSIENT_STATUSES: Set<Int> = setOf(502, 503, 504)
         private const val MAX_RETRIES = 2

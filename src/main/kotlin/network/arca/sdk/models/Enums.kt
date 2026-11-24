@@ -1,7 +1,13 @@
 package network.arca.sdk.models
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 
 /*
  * Wire-mapped enums.
@@ -41,17 +47,55 @@ public value class OperationType(public val value: String) {
     }
 }
 
-@Serializable
+/**
+ * Where an operation stands.
+ *
+ * The server's vocabulary can grow, and an operation in a state this SDK
+ * version has no name for must still decode: it travels inside object detail,
+ * operation lists and stream snapshots, so one unreadable state used to make
+ * the whole response unreadable. In November 2026 two Gobi Live users could
+ * not open their trading account for six days because one of their operations
+ * was `pending_review`, which this enum did not list. A value with no constant
+ * here decodes as [UNKNOWN].
+ */
+@Serializable(with = OperationStateSerializer::class)
 public enum class OperationState(public val wire: String) {
-    @SerialName("pending") PENDING("pending"),
-    @SerialName("completed") COMPLETED("completed"),
-    @SerialName("failed") FAILED("failed"),
-    @SerialName("expired") EXPIRED("expired"),
+    PENDING("pending"),
+
+    /**
+     * Not finished and not progressing on its own: the platform could not
+     * settle the outcome and has set the operation aside for a person or a
+     * later venue read. It can still become `completed` or `failed`.
+     */
+    PENDING_REVIEW("pending_review"),
+    COMPLETED("completed"),
+    FAILED("failed"),
+    EXPIRED("expired"),
+
+    /** A state this SDK version does not know. Treated as not finished. */
+    UNKNOWN("unknown"),
     ;
 
     /** True for `completed`, `failed`, and `expired`. */
     public val isTerminal: Boolean
-        get() = this != PENDING
+        get() = this == COMPLETED || this == FAILED || this == EXPIRED
+
+    public companion object {
+        /** The constant for a wire value, or [UNKNOWN] when this SDK has none. */
+        public fun fromWire(wire: String): OperationState =
+            entries.firstOrNull { it != UNKNOWN && it.wire == wire } ?: UNKNOWN
+    }
+}
+
+internal object OperationStateSerializer : KSerializer<OperationState> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("network.arca.sdk.models.OperationState", PrimitiveKind.STRING)
+
+    override fun deserialize(decoder: Decoder): OperationState = OperationState.fromWire(decoder.decodeString())
+
+    override fun serialize(encoder: Encoder, value: OperationState) {
+        encoder.encodeString(value.wire)
+    }
 }
 
 // MARK: - State delta

@@ -179,6 +179,6 @@ private val OPERATION_EVENT_TYPES = listOf("operation.created", "operation.updat
 internal fun throwIfOperationFailed(operation: Operation) {
     when (operation.state) {
         OperationState.FAILED, OperationState.EXPIRED -> throw ArcaException.OperationFailed(operation)
-        OperationState.PENDING, OperationState.COMPLETED -> Unit
+        OperationState.PENDING, OperationState.PENDING_REVIEW, OperationState.COMPLETED, OperationState.UNKNOWN -> Unit
     }
 }
