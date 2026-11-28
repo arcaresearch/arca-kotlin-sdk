@@ -51,6 +51,17 @@ class MarketDataRoutingTest {
         assertTrue(r.subscriptions.isEmpty())
         assertNull(r.direct(PublicMarketUpdate.Quote("hl:0:BTC", "101", 1001), 1001))
     }
+    /** GLL mainnet: `gll:<u64>` ids, index 0 (the 64-bit venue id never reaches the 32-bit index), priced by Arca only. */
+    @Test fun gllMainnetMarketDecodesAndStaysOnArca() {
+        val id = "gll:4294967297"
+        val m = arcaJson.decodeFromString<Market>(
+            """{"name":"$id","venueSymbol":"BTCUSDT-PERP","symbol":"BTC","exchange":"gll","index":0,"szDecimals":5,"maxLeverage":40,"onlyIsolated":false}""")
+        assertEquals(id, m.name); assertEquals("gll", m.exchange); assertEquals(0, m.index)
+        assertTrue(isCanonicalMarketId(id)); assertTrue(isCanonicalMarketId("gll:18446744073709551615"))
+        val r = router(listOf(market(), m))
+        assertTrue(r.subscriptions.none { it.market == id })
+        assertEquals(mapOf(id to "91000"), r.arcaPrices(mapOf(id to "91000")))
+    }
     @Test fun lateMetadataConfigurationCannotUndoRollback() {
         val manager = WebSocketManager("http://localhost:1", "token", "realm", OkHttpClient())
         manager.publicSourceFactory = { _, _ -> error("rolled-back configuration must not open a socket") }
