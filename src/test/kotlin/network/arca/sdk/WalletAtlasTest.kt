@@ -1,0 +1,153 @@
+package network.arca.sdk
+
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import network.arca.sdk.internal.arcaJson
+import network.arca.sdk.models.WalletAtlasSlots
+import network.arca.sdk.models.WalletAtlasTotals
+import network.arca.sdk.models.WalletCashSide
+import network.arca.sdk.models.WalletMoney
+import network.arca.sdk.models.WalletSnapshot
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.Test
+import java.io.File
+import java.time.Instant
+
+/**
+ * The wallet snapshot's Zero side (documents/contracts/atlas-user-owned-accounts.md).
+ * The fixtures are composed by the server's own WalletSnapshot
+ * (sdk/testdata/wallet-atlas/regenerate.sh) and shared with the Go,
+ * TypeScript and Swift SDKs.
+ */
+class WalletAtlasTest {
+    /** Reached from the Gradle project directory inside the monorepo; skipped standalone. */
+    private val fixturesDirectory = File("../testdata/wallet-atlas")
+
+    private fun raw(name: String): String {
+        val file = File(fixturesDirectory, "$name.json")
+        assumeTrue(file.isFile, "fixtures not present at ${file.absolutePath}")
+        return file.readText()
+    }
+
+    private fun fixture(name: String): WalletSnapshot = arcaJson.decodeFromString(WalletSnapshot.serializer(), raw(name))
+
+    private fun encoded(snapshot: WalletSnapshot): JsonObject =
+        arcaJson.parseToJsonElement(arcaJson.encodeToString(WalletSnapshot.serializer(), snapshot)).jsonObject
+
+    @Test
+    fun aSnapshotWithoutTheZeroSideDecodesAsBefore() {
+        val without = fixture("00-without-atlas")
+        assertNull(without.cashBalances)
+        assertNull(without.atlas)
+        val json = encoded(without)
+        assertFalse("cashBalances" in json)
+        assertFalse("atlas" in json)
+    }
+
+    @Test
+    fun theZeroSideLeavesTheRestOfTheSnapshotUnchanged() {
+        val with = fixture("01-atlas-current")
+        assertNotNull(with.cashBalances)
+        assertNotNull(with.atlas)
+        assertEquals(fixture("00-without-atlas"), with.copy(cashBalances = null, atlas = null))
+    }
+
+    @Test
+    fun bothCashBalancesWithTheirCurrenciesNeverAdded() {
+        val snapshot = fixture("01-atlas-current")
+        val balances = snapshot.cashBalances!!
+        assertEquals(2, balances.size)
+        val (usdc, usdt) = balances
+        assertEquals(WalletCashSide.HYPEREVM, usdc.typedSide)
+        assertEquals("USDC", usdc.currency)
+        assertEquals(snapshot.cash.balances.confirmedMicro, usdc.amountMicro)
+        assertNull(usdc.asOf)
+        assertNull(usdc.staleAt)
+        assertEquals(WalletCashSide.ZERO, usdt.typedSide)
+        assertEquals("USDT", usdt.currency)
+        assertEquals("gll", usdt.venue)
+        assertEquals("0xaa", usdt.address)
+        assertEquals("active", usdt.state)
+        assertEquals("125000000", usdt.amountMicro)
+        assertEquals("125000000", usdt.availableMicro)
+        assertEquals("2026-11-29T20:15:03.123000Z", usdt.asOf)
+        assertEquals("2026-11-29T20:15:04.123000Z", usdt.readAt)
+        assertEquals("2026-11-29T20:16:03.123000Z", usdt.staleAt)
+        assertTrue(usdt.current)
+        // The USDC totals and every money figure are the USDC side alone.
+        assertEquals(usdc.amountMicro, snapshot.totals.cashMicro)
+        val with = WalletMoney.compose(snapshot)
+        val without = WalletMoney.compose(fixture("00-without-atlas"))
+        assertEquals(without.total.settledMicro, with.total.settledMicro)
+        assertEquals(without.cash.settledMicro, with.cash.settledMicro)
+    }
+
+    @Test
+    fun theAtlasBlockWithItsTimesAndAccounts() {
+        val atlas = fixture("01-atlas-current").atlas!!
+        assertEquals("gll", atlas.venue)
+        assertEquals("USDT", atlas.currency)
+        assertEquals("2026-11-29T20:15:04.123000Z", atlas.readAt)
+        assertEquals("2026-11-29T20:16:03.123000Z", atlas.staleAt)
+        assertEquals("0xaa", atlas.wallet.address)
+        assertEquals("active", atlas.wallet.state)
+        assertTrue(atlas.wallet.termsCurrent)
+        assertEquals("owner_only", atlas.wallet.cashKeys)
+        assertTrue(atlas.wallet.blockedBy.isEmpty())
+        assertEquals(listOf("obj_open", "obj_new", "obj_aside"), atlas.accounts.map { it.arcaId })
+        assertEquals(listOf("open", "awaiting_account", "set_aside"), atlas.accounts.map { it.state })
+        assertEquals(listOf("0xb1", "", "0xb3"), atlas.accounts.map { it.accountAddress })
+        assertEquals(listOf("0xc1", "", ""), atlas.accounts.map { it.agentAddress })
+        val open = atlas.account("obj_open")!!
+        assertEquals(mapOf("name" to "ATLAS 1"), open.labels)
+        assertEquals("41500000", open.balances?.equityMicro)
+        assertEquals("2026-11-29T20:15:03.123000Z", open.asOf)
+        assertNull(atlas.accounts[1].balances)
+        assertNull(atlas.accounts[1].labels)
+        assertEquals(WalletAtlasSlots(limit = 10, inUse = 2, setAside = 1), atlas.slots)
+        assertEquals(WalletAtlasTotals("125000000", "41500000", "166500000", complete = true, current = true), atlas.totals)
+    }
+
+    /** No new snapshot is pushed when a reading only ages; the client compares its clock with staleAt. */
+    @Test
+    fun aClientTellsStalenessFromStaleAt() {
+        val usdt = fixture("01-atlas-current").cashBalances!![1]
+        val staleAt = Instant.parse(usdt.staleAt)
+        fun currentAt(now: Instant) = usdt.current && now.isBefore(staleAt)
+        assertTrue(currentAt(staleAt.minusSeconds(1)))
+        assertFalse(currentAt(staleAt))
+    }
+
+    @Test
+    fun aReadingComposedAfterStaleAtIsServedAndNotCurrent() {
+        val snapshot = fixture("02-atlas-stale")
+        val usdt = snapshot.cashBalances!![1]
+        assertFalse(usdt.current)
+        assertEquals("125000000", usdt.amountMicro)
+        assertFalse(snapshot.atlas!!.totals.current)
+        assertTrue(snapshot.atlas!!.totals.complete)
+        assertFalse(snapshot.atlas!!.accounts[0].current)
+    }
+
+    @Test
+    fun aPreCashWalletCarriesTheZeroSide() {
+        val snapshot = fixture("03-pre-cash-atlas")
+        assertEquals("", snapshot.boundaryId)
+        assertEquals(listOf("USDC" to "0", "USDT" to "125000000"), snapshot.cashBalances!!.map { it.currency to it.amountMicro })
+        assertNotNull(snapshot.atlas)
+    }
+
+    @Test
+    fun aSparseZeroSideStillDecodes() {
+        val base = raw("00-without-atlas").trim().removeSuffix("}")
+        val snapshot = arcaJson.decodeFromString(WalletSnapshot.serializer(), "$base,\"cashBalances\":[{\"side\":\"zero\",\"future\":1}],\"atlas\":{\"wallet\":{}}}")
+        assertEquals("0", snapshot.cashBalances!![0].amountMicro)
+        assertFalse(snapshot.cashBalances!![0].current)
+        assertTrue(snapshot.atlas!!.accounts.isEmpty())
+    }
+}

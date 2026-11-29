@@ -425,6 +425,19 @@ public data class WalletSnapshot(
     val attention: List<String> = emptyList(),
     val watermark: WalletSnapshotWatermark = WalletSnapshotWatermark(),
     val composedAt: String = "",
+    /**
+     * Both Cash balances with their currencies, the HyperEVM one (USDC) first
+     * and the Zero-side one (USDT) second. Null for an owner with no ATLAS
+     * wallet, which is every owner until ATLAS is available. The SDK never
+     * adds the two (WalletAtlas.kt).
+     */
+    val cashBalances: List<WalletCashBalance>? = null,
+    /**
+     * The Zero side: the owner's ATLAS wallet and its trading accounts. Null
+     * with [cashBalances]. No USDT figure is ever part of [totals] or
+     * [accounting].
+     */
+    val atlas: WalletAtlas? = null,
 ) {
     /** The trading account with this `arcaId`, if the snapshot lists it. */
     public fun account(arcaId: String): WalletTradingAccount? = accounts.firstOrNull { it.arcaId == arcaId }
