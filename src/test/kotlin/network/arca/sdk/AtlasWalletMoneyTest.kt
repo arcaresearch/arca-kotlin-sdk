@@ -63,6 +63,16 @@ class AtlasWalletMoneyTest {
         assertTrue(money.current)
     }
 
+    /** A verified ATLAS wallet the venue has not funded (2026-11-30): it decodes, its Cash is 0, Cash and the total stay known. */
+    @Test
+    fun aNotFundedAtlasWalletKeepsCashAndTheTotalKnown() {
+        val money = WalletMoney.compose(fixture("04-atlas-not-funded"))
+        assertEquals("2630000", money.cash.settledMicro)
+        assertEquals("2630000", money.total.settledMicro)
+        assertEquals(listOf("trading"), money.accountOrder)
+        assertTrue(money.complete)
+    }
+
     @Test
     fun aStaleReadingMakesTheFrameNotCurrent() {
         val money = WalletMoney.compose(fixture("02-atlas-stale"))
