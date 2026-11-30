@@ -440,6 +440,10 @@ public data class WalletSnapshot(
     val atlas: WalletAtlas? = null,
     /** The server-composed wallet total in micro-USD, counting USDC and USDT at par. Availability remains per side; respect complete, current and staleAt. */
     val usdTotals: WalletUSDTotals? = null,
+    /** Same-wallet ATLAS transfer receipts; separate from legacy operations, moving and totals. */
+    val atlasOperations: List<FundingMoveOperation>? = null,
+    /** True when the bounded receipt list omits older records; absence is never proof a move did not exist. */
+    val atlasOperationsTruncated: Boolean = false,
 ) {
     /** The trading account with this `arcaId`, if the snapshot lists it. */
     public fun account(arcaId: String): WalletTradingAccount? = accounts.firstOrNull { it.arcaId == arcaId }

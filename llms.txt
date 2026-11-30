@@ -1,5 +1,44 @@
 # Arca Kotlin SDK — AI Context
 
+## ATLAS funding moves (requires matching platform deployment; venue remains off)
+
+`quoteFundingV9Move(FundingV9MoveQuoteRequest)` quotes bounds or a micro-unit amount;
+`createFundingV9Move(FundingV9MoveRequest)` admits the reviewed terms under a stable
+request ID. ATLAS uses two `FundingV9MoveEndRef` ends (`venue="gll"`, `kind="cash"`
+or `"trading"`, the same recorded `walletAddress`, and `arcaId` for trading only).
+Legacy Hyperliquid requests keep `fromArcaId`/`toArcaId`/setup/recipient and must not
+mix these with venue ends. ATLAS raw amounts are micro-USDT; quote `currency` is
+`USDT`, and both quote sides carry `venue`. Quote Cash may carry its ledger object
+ID, but a Cash request end omits that ID.
+
+`fundingV9AtlasMoveRequestFromQuote(requestId, recordedWalletAddress, quote)` checks
+the ATLAS route and exact quote amounts and copies terms without deriving a wallet
+from subaccount addresses. Retain full owner/object/path scope independently.
+`fundingV9MoveRequestFromQuote` handles legacy Hyperliquid quotes and refuses ATLAS.
+`FundingV9MoveAdmission.ownerAction` preserves request and typedData as structured
+JSON. Independently validate the complete signing document against the reviewed
+owner, chain 33003, account ends, asset, amount, expiry and txId before asking the
+wallet to sign. The SDK never signs, changes signed fields or moves funds itself.
+`submitFundingV9MoveSignature(moveId, FundingV9MoveSignatureRequest(txId, signature))`
+sends the exact signature. The client's realm is authoritative.
+
+`getFundingV9Move(moveId)` reads progress. `resolveFundingV9Move(requestId)` recovers
+a lost create; `absent` is not proof nothing can arrive later. Only
+`retireFundingV9Move(originalRequest)` returning `retired` fences an expired,
+unadmitted request. Retirement never cancels accepted work. Keep the same original
+request identity and body. A venue `complete` record or operation `venue_pending`
+is not operation completion: both ledger ends must be booked before `completed`.
+
+Wallet snapshots optionally carry `atlasOperations: List<FundingMoveOperation>`
+and `atlasOperationsTruncated` (default false), separate from legacy operations,
+moving and totals. The bounded list places unresolved moves first and recent
+terminal receipts after them; a missing row, including a truncated list, is not
+proof of non-admission. These receipts follow the existing Cash-boundary wallet
+stream only for the matching recorded ATLAS wallet/root. ATLAS-only owners without
+a Cash boundary are not covered by that stream contract. No polling or synthetic
+completion is added. Cross-venue routing and native execution UI are not supplied
+by this SDK addition.
+
 ## Deposits arriving on Cash
 
 After the corresponding platform deployment, a deposit a provider confirmed
