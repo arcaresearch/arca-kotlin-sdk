@@ -95,12 +95,15 @@ public data class WalletEndpoint(
  */
 @Serializable
 public data class WalletMoving(
+    /** The operation's id. A crossing carried in chunks has one row per chunk still in transit, all under the crossing's id. */
     val operationId: String,
     val kind: String = "",
     val leg: String,
     val amountMicro: String,
     val from: WalletEndpoint = WalletEndpoint(),
     val to: WalletEndpoint = WalletEndpoint(),
+    /** Set on a crossing's row only: `USDC` into ATLAS, `USDT` out; [amountMicro] is the sending amount. */
+    val currency: String? = null,
 ) {
     val typedLeg: WalletMovingLeg? get() = WalletMovingLeg.fromWire(leg)
 }
@@ -497,6 +500,12 @@ public data class WalletSnapshot(
     val atlas: WalletAtlas? = null,
     /** The server-composed wallet total in micro-USD, counting USDC and USDT at par. Availability remains per side; respect complete, current and staleAt. */
     val usdTotals: WalletUSDTotals? = null,
+    /**
+     * The routes between the owner's two Cash accounts (the crossing), one row per direction.
+     * Advisory: the quote is the authority. Null while the crossing is not offered. ATLAS is not
+     * available yet.
+     */
+    val cashRoutes: List<WalletCashRoutePreview>? = null,
     /** Same-wallet ATLAS transfer receipts; separate from legacy operations, moving and totals. */
     val atlasOperations: List<FundingMoveOperation>? = null,
     /** True when the bounded receipt list omits older records; absence is never proof a move did not exist. */
@@ -516,3 +525,33 @@ public data class WalletSnapshot(
         return watermark.sequence >= previous.watermark.sequence
     }
 }
+
+/**
+ * One row of the snapshot's `cashRoutes` (moves contract, "The route list"). Every field is on
+ * every row (revision 10): [reason] is `""` when [allowed], and [minimumRaw], [maxRaw] and
+ * [limitedBy] are `""` when not; a field an older server omits reads as `""`.
+ * `reason == "route_disabled"` means this direction is not live: each direction goes live on its
+ * own, and a quote or admission in a direction that is not live throws
+ * `ArcaException.Unknown` with code `V9_MOVE_ROUTE_DISABLED` (403, never a token refresh). Raw
+ * amounts are micro-units of [currencyIn]; `routeMax*` are `""` when never read, and the maximum
+ * is not current after [routeMaxStaleAt].
+ */
+@Serializable
+public data class WalletCashRoutePreview(
+    val route: String = "",
+    val direction: String = "",
+    val from: String = "",
+    val to: String = "",
+    val currencyIn: String = "",
+    val currencyOut: String = "",
+    val allowed: Boolean = false,
+    val reason: String = "",
+    val requiresSetup: Boolean = false,
+    val minimumRaw: String = "",
+    val maxRaw: String = "",
+    val limitedBy: String = "",
+    val routeMaxRaw: String = "",
+    val routeMaxReadAt: String = "",
+    val routeMaxStaleAt: String = "",
+    val typicalSeconds: Long = 0,
+)

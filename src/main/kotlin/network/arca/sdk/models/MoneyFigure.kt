@@ -500,8 +500,8 @@ public data class WalletMoney(
                     MoneyLegStage.IN_TRANSIT -> if (toParty.isListed) place(arriving, toParty, out) else place(departing, fromParty, out)
                     MoneyLegStage.EXPECTED -> place(arriving, toParty, out)
                 }
-                if (toParty.crossesWallet && !fromParty.crossesWallet) out.total.departing += departing
-                if (fromParty.crossesWallet && !toParty.crossesWallet) out.total.arriving += arriving
+                if (toParty.crossesWallet && !fromParty.crossesWallet) appendLeg(out.total.departing, departing)
+                if (fromParty.crossesWallet && !toParty.crossesWallet) appendLeg(out.total.arriving, arriving)
             }
             // ATLAS moves are not in `moving`; they are in `atlasOperations`. A
             // pending one is `reserved` (at both ends) until the venue books it,
@@ -522,8 +522,8 @@ public data class WalletMoney(
                         place(departing, fromParty, out)
                         place(arriving, toParty, out)
                     } else if (toParty.isListed) place(arriving, toParty, out) else place(departing, fromParty, out)
-                    if (toParty.crossesWallet && !fromParty.crossesWallet) out.total.departing += departing
-                    if (fromParty.crossesWallet && !toParty.crossesWallet) out.total.arriving += arriving
+                    if (toParty.crossesWallet && !fromParty.crossesWallet) appendLeg(out.total.departing, departing)
+                    if (fromParty.crossesWallet && !toParty.crossesWallet) appendLeg(out.total.arriving, arriving)
                 }
             }
             return out
@@ -552,12 +552,36 @@ public data class WalletMoney(
             return ends
         }
 
+        private fun stageRank(stage: MoneyLegStage): Int = when (stage) {
+            MoneyLegStage.EXPECTED -> 0
+            MoneyLegStage.RESERVED -> 1
+            MoneyLegStage.IN_TRANSIT -> 2
+        }
+
+        /**
+         * Adds a leg to one end's list, one leg per operation and direction. A crossing carried
+         * in chunks has one moving row per chunk, all under the crossing's id (moves contract
+         * revision 10): at one end they are one leg, of their summed amount, at the least
+         * advanced chunk's stage.
+         */
+        internal fun appendLeg(list: MutableList<MoneyLeg>, leg: MoneyLeg) {
+            val i = list.indexOfFirst { it.operationId == leg.operationId && it.direction == leg.direction && it.predicted == leg.predicted }
+            if (i < 0) { list += leg; return }
+            val same = list[i]
+            val a = Micro.parse(same.amountMicro)
+            val b = Micro.parse(leg.amountMicro)
+            list[i] = same.copy(
+                amountMicro = if (a != null && b != null) (a + b).toString() else same.amountMicro,
+                stage = if (stageRank(leg.stage) < stageRank(same.stage)) leg.stage else same.stage,
+            )
+        }
+
         internal fun place(leg: MoneyLeg, party: MoneyCounterparty, legs: LegsByEnd) {
             when (party) {
-                is MoneyCounterparty.Cash -> if (leg.direction == MoneyDirection.OUTGOING) legs.cash.departing += leg else legs.cash.arriving += leg
+                is MoneyCounterparty.Cash -> appendLeg(if (leg.direction == MoneyDirection.OUTGOING) legs.cash.departing else legs.cash.arriving, leg)
                 is MoneyCounterparty.Account -> {
                     val ends = legs.accounts.getOrPut(party.arcaId) { LegEnds() }
-                    if (leg.direction == MoneyDirection.OUTGOING) ends.departing += leg else ends.arriving += leg
+                    appendLeg(if (leg.direction == MoneyDirection.OUTGOING) ends.departing else ends.arriving, leg)
                 }
                 is MoneyCounterparty.External, is MoneyCounterparty.Unknown -> Unit
             }
@@ -578,8 +602,8 @@ public data class WalletMoney(
             val arriving = MoneyLeg(id, prediction.requestId, prediction.kind, MoneyDirection.INCOMING, MoneyLegStage.RESERVED, prediction.amountMicro, fromParty, predicted = true)
             place(departing, fromParty, out)
             place(arriving, toParty, out)
-            if (toParty.crossesWallet && !fromParty.crossesWallet) out.total.departing += departing
-            if (fromParty.crossesWallet && !toParty.crossesWallet) out.total.arriving += arriving
+            if (toParty.crossesWallet && !fromParty.crossesWallet) appendLeg(out.total.departing, departing)
+            if (fromParty.crossesWallet && !toParty.crossesWallet) appendLeg(out.total.arriving, arriving)
             return out
         }
 

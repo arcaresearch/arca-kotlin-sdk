@@ -198,4 +198,24 @@ class AtlasWalletMoneyTest {
         assertEquals(MoneyChange.Cause.Venue, change.cause)
         assertEquals("500000", change.deltaMicro)
     }
+
+    // Moves contract revision 10: a crossing carried in chunks has one moving row per chunk,
+    // all under the crossing's id. At one end they are one leg, of their summed amount, at the
+    // least advanced chunk's stage.
+    @Test
+    fun aChunkedCrossingIsOneLegPerEnd() {
+        val s = fixture("01-atlas-current")
+        val hyperevm = WalletEndpoint(kind = "cash", arcaId = s.cashTarget.arcaIdOrNull, arcaPath = s.cashTarget.arcaPath, boundaryId = s.boundaryId)
+        val atlas = WalletEndpoint(kind = "cash", address = s.atlas!!.wallet.address)
+        val chunked = s.copy(moving = s.moving + listOf(
+            network.arca.sdk.models.WalletMoving("opr_crossing", "cash_to_cash", "in_transit", "25000000000", hyperevm, atlas, "USDC"),
+            network.arca.sdk.models.WalletMoving("opr_crossing", "cash_to_cash", "reserved", "15000000000", hyperevm, atlas, "USDC"),
+        ))
+        val money = WalletMoney.compose(chunked)
+        val arriving = money.cash.arriving.filter { it.operationId == "opr_crossing" }
+        val departing = money.cash.departing.filter { it.operationId == "opr_crossing" }
+        assertEquals(listOf("40000000000"), arriving.map { it.amountMicro }); assertEquals(listOf(MoneyLegStage.RESERVED), arriving.map { it.stage })
+        assertEquals(listOf("15000000000"), departing.map { it.amountMicro }); assertEquals(listOf(MoneyLegStage.RESERVED), departing.map { it.stage })
+        assertTrue((money.total.arriving + money.total.departing).none { it.operationId == "opr_crossing" })
+    }
 }
