@@ -530,7 +530,10 @@ public data class WalletSnapshot(
  * One row of the snapshot's `cashRoutes` (moves contract, "The route list"). Every field is on
  * every row (revision 10): [reason] is `""` when [allowed], and [minimumRaw], [maxRaw] and
  * [limitedBy] are `""` when not; a field an older server omits reads as `""`.
- * `reason == "route_disabled"` means this direction is not live: each direction goes live on its
+ * [reason] is `route_disabled`, `cash_not_ready`, `atlas_wallet_not_funded`, `account_busy`,
+ * `route_unavailable` or `unavailable` (Arca could not read what the row needs just now; the
+ * snapshot is otherwise whole and the row may be allowed at the next one); treat any other reason
+ * as not allowed. `reason == "route_disabled"` means this direction is not live: each direction goes live on its
  * own, and a quote or admission in a direction that is not live throws
  * `ArcaException.Unknown` with code `V9_MOVE_ROUTE_DISABLED` (403, never a token refresh). Raw
  * amounts are micro-units of [currencyIn]; `routeMax*` are `""` when never read, and the maximum
