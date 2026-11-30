@@ -507,6 +507,12 @@ documents/contracts/v9-cash-wallet-integration.md.
 
 ## Chart history is already marked; `points` is a ceiling
 
+A window built from a fast device clock is still served: if `to` is more than
+one bucket ahead of the server, by no more than 24 hours, the whole window
+moves back to end now and keeps its length (further ahead is 400
+INVALID_PARAM). Points can then start before the `from` you passed, and the
+result's from/to repeat what you passed, so read each point's timestamp.
+
 getEquityHistory and getPnlHistory are ONE computation — same buckets, same
 marking; P&L history is equity history minus external flows. Every bucket's
 equityUsd is that bucket's cash valued at that bucket's own mids PLUS
