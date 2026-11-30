@@ -428,8 +428,8 @@ public data class WalletSnapshot(
     /**
      * Both Cash balances with their currencies, the HyperEVM one (USDC) first
      * and the Zero-side one (USDT) second. Null for an owner with no ATLAS
-     * wallet, which is every owner until ATLAS is available. The SDK never
-     * adds the two (WalletAtlas.kt).
+     * wallet, which is every owner until ATLAS is available. Use the
+     * server-composed [usdTotals] for a combined USD display.
      */
     val cashBalances: List<WalletCashBalance>? = null,
     /**
@@ -438,6 +438,8 @@ public data class WalletSnapshot(
      * [accounting].
      */
     val atlas: WalletAtlas? = null,
+    /** The server-composed wallet total in micro-USD, counting USDC and USDT at par. Availability remains per side; respect complete, current and staleAt. */
+    val usdTotals: WalletUSDTotals? = null,
 ) {
     /** The trading account with this `arcaId`, if the snapshot lists it. */
     public fun account(arcaId: String): WalletTradingAccount? = accounts.firstOrNull { it.arcaId == arcaId }

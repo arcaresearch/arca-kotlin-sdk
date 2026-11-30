@@ -10,9 +10,8 @@ import kotlinx.serialization.Serializable
 // a snapshot without them decodes exactly as before, and every field below
 // has a default.
 //
-// USDC and USDT are two currencies. The SDK never adds the two Cash balances
-// and offers nothing that does; a client that shows one Cash adds the two
-// `amountMicro` figures itself, for display, and keeps the two parts visible.
+// Cash balances retain their currencies. Use the optional server-composed
+// usdTotals for a combined USD display; available money remains per side.
 //
 // Staleness: a Zero-side figure is only as fresh as Arca's last read of the
 // venue, and no new snapshot is pushed when a reading only ages. A figure is
@@ -48,6 +47,8 @@ public data class WalletCashBalance(
     val currency: String = "",
     val venue: String? = null,
     val address: String? = null,
+    val arcaId: String? = null,
+    val arcaPath: String? = null,
     /** The ATLAS wallet's state, on the zero side only. */
     val state: String? = null,
     val amountMicro: String = "0",
@@ -146,4 +147,17 @@ public data class WalletAtlasTotals(
     val totalMicro: String = "0",
     val complete: Boolean = false,
     val current: Boolean = false,
+)
+
+/** The server-composed wallet total in micro-USD, counting USDC and USDT at par. Availability remains per side; respect complete, current and staleAt. */
+@Serializable
+public data class WalletUSDTotals(
+    val currency: String = "USD",
+    val cashMicro: String = "0",
+    val movingMicro: String = "0",
+    val tradingMicro: String = "0",
+    val totalMicro: String = "0",
+    val complete: Boolean = false,
+    val current: Boolean = false,
+    val staleAt: String = "",
 )

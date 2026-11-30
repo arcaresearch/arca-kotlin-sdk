@@ -40,6 +40,21 @@ class WalletAtlasTest {
         arcaJson.parseToJsonElement(arcaJson.encodeToString(WalletSnapshot.serializer(), snapshot)).jsonObject
 
     @Test
+    fun snapshotRetainsCombinedUSDTotals() {
+        val base = fixture("00-without-atlas")
+        val total = arcaJson.parseToJsonElement("""{"currency":"USD","cashMicro":"225000000","movingMicro":"5000000","tradingMicro":"41500000","totalMicro":"271500000","complete":true,"current":false,"staleAt":"2026-11-29T20:16:03.123000Z"}""")
+        val cash = arcaJson.parseToJsonElement("""[{"side":"zero","arcaId":"obj_cash","arcaPath":"/cash"}]""")
+        val wire = JsonObject(arcaJson.parseToJsonElement(raw("00-without-atlas")).jsonObject + ("usdTotals" to total) + ("cashBalances" to cash))
+        val got = arcaJson.decodeFromString(WalletSnapshot.serializer(), wire.toString())
+        assertEquals("obj_cash", got.cashBalances?.first()?.arcaId)
+        assertEquals("/cash", got.cashBalances?.first()?.arcaPath)
+        assertEquals("271500000", got.usdTotals?.totalMicro)
+        assertEquals(false, got.usdTotals?.current)
+        assertEquals(base.totals, got.totals)
+        assertNull(base.usdTotals)
+    }
+
+    @Test
     fun aSnapshotWithoutTheZeroSideDecodesAsBefore() {
         val without = fixture("00-without-atlas")
         assertNull(without.cashBalances)
