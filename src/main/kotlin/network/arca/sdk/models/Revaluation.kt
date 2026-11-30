@@ -305,11 +305,28 @@ internal fun applyEquityAnchor(points: List<PnlPoint>): List<PnlPoint> =
  * `equity` counts the isolated pools too, so equity less either would read too
  * high: `initialMarginUsed` and `maintenanceMarginRequired` are then unknown
  * (empty), never a figure that disagrees with `equity`. Any other state is
- * returned unchanged.
+ * returned unchanged, except that a zero or negative `liquidationPrice` is
+ * returned as null on any venue.
  */
-public fun ExchangeState.withoutCrossOnlyMarginsForAtlas(): ExchangeState =
-    if (stateSource == "atlas_records" && crossMarginSummary == null && positions.isNotEmpty()) {
-        copy(marginSummary = marginSummary.copy(initialMarginUsed = "", maintenanceMarginRequired = ""))
+public fun ExchangeState.withoutCrossOnlyMarginsForAtlas(): ExchangeState {
+    val state = withoutNonPositiveLiquidationPrices()
+    return if (state.stateSource == "atlas_records" && state.crossMarginSummary == null && state.positions.isNotEmpty()) {
+        state.copy(marginSummary = state.marginSummary.copy(initialMarginUsed = "", maintenanceMarginRequired = ""))
     } else {
-        this
+        state
     }
+}
+
+/**
+ * A zero or negative `liquidationPrice` is no price (a venue can report one,
+ * e.g. a cross position next to an isolated one): null, on any venue.
+ */
+internal fun SimPosition.withoutNonPositiveLiquidationPrice(): SimPosition {
+    val raw = liquidationPrice ?: return this
+    val value = raw.toBigDecimalOrNull()
+    return if (value != null && value.signum() > 0) this else copy(liquidationPrice = null)
+}
+
+internal fun ExchangeState.withoutNonPositiveLiquidationPrices(): ExchangeState =
+    if (positions.none { it.withoutNonPositiveLiquidationPrice() !== it }) this
+    else copy(positions = positions.map { it.withoutNonPositiveLiquidationPrice() })

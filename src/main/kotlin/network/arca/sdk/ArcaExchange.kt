@@ -16,6 +16,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import network.arca.sdk.internal.arcaJson
 import network.arca.sdk.models.withoutCrossOnlyMarginsForAtlas
+import network.arca.sdk.models.withoutNonPositiveLiquidationPrice
 import network.arca.sdk.models.ActiveAssetData
 import network.arca.sdk.models.AssetFeeEntry
 import network.arca.sdk.models.Candle
@@ -459,7 +460,8 @@ public fun Arca.modifyOrder(
 /** List positions for an exchange Arca object. */
 public suspend fun Arca.listPositions(objectId: String): List<SimPosition> {
     val response: PositionListResponse = client.get("/objects/$objectId/exchange/positions")
-    return response.positions
+    // A zero or negative liquidation price is no price: null.
+    return response.positions.map { it.withoutNonPositiveLiquidationPrice() }
 }
 
 /**
