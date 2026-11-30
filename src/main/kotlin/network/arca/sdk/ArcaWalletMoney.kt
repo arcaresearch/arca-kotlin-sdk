@@ -83,6 +83,11 @@ public suspend fun Arca.walletMoney(ownerAddress: String, arcaPath: String, boun
  * refreshed credential when a token provider is configured. The flow fails
  * only when the server refuses the connection (not found, forbidden, the
  * per-key stream cap); cancelling the collector ends it silently.
+ *
+ * An empty [boundaryId] opens the owner's wallet before Cash setup (the pre-Cash snapshot) and
+ * follows it into the Cash wallet when Cash is set up. [ownerAddress] is the owner the product
+ * recorded for the user, never a wallet picked by position: with two embedded wallets (main and
+ * ATLAS) a positional pick opens the wrong wallet or none.
  */
 public fun Arca.walletSnapshotEvents(ownerAddress: String, arcaPath: String, boundaryId: String): Flow<WalletSnapshot> = channelFlow {
     WalletSnapshotStreamRunner(client, realmId, ownerAddress, arcaPath, boundaryId, log).run(this)
