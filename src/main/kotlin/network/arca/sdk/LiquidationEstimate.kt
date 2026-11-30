@@ -8,14 +8,16 @@ import network.arca.sdk.models.PositionSide
 // vectors are sdk/testdata/liquidation-estimate/vectors.json.
 
 /**
- * One slice of a market's progressive maintenance margin: notional up to
- * [notionalCapUsd] (null for the last, unbounded tier) is charged [mmrBps]
- * basis points. A position whose notional crosses a cap pays each slice at its
- * own rate.
+ * One slice of a market's progressive margin, as `Market.marginTiers` carries
+ * it for an ATLAS market: notional up to [notionalCapUsd] whole USD (null on the
+ * last, unbounded tier) is charged [mmrBps] basis points of maintenance margin
+ * and [imrBps] of initial margin. A position whose notional crosses a cap pays
+ * each slice at its own rate.
  */
 @Serializable
 public data class MaintenanceMarginTier(
-    val notionalCapUsd: String? = null,
+    val notionalCapUsd: Long? = null,
+    val imrBps: Int? = null,
     val mmrBps: Int = 0,
 )
 
@@ -61,7 +63,7 @@ public fun estimateLiquidationPrice(input: LiquidationEstimateInput): Double? {
     val tiers = mutableListOf<Tier>()
     for (t in input.marginTiers) {
         if (t.mmrBps < 0) return null
-        val cap = if (t.notionalCapUsd == null) null else (num(t.notionalCapUsd)?.takeIf { it > 0 } ?: return null)
+        val cap = t.notionalCapUsd?.let { if (it > 0) it.toDouble() else return null }
         tiers += Tier(cap, t.mmrBps / 10000.0)
     }
     tiers.sortWith(compareBy<Tier> { it.cap == null }.thenBy { it.cap ?: 0.0 })

@@ -71,6 +71,17 @@ public data class Market(
     public val feeScale: Double? = null,
     public val marginTableId: Int? = null,
     public val candleHistory: CandleHistoryBounds? = null,
+    /**
+     * The venue's own order and margin rules, on an ATLAS market only:
+     * [tickSize] and [minOrderSize] as decimals, [marginTiers] (progressive
+     * initial and maintenance rates by notional) and [takerFeeRate], the highest
+     * taker rate as a fraction, which an isolated position's fee reserve uses.
+     * Null on a Hyperliquid market, whose margin table is [marginTableId].
+     */
+    public val tickSize: String? = null,
+    public val minOrderSize: String? = null,
+    public val marginTiers: List<network.arca.sdk.MaintenanceMarginTier>? = null,
+    public val takerFeeRate: String? = null,
 )
 
 @Serializable
