@@ -5,6 +5,7 @@ import network.arca.sdk.models.ExchangeState
 import network.arca.sdk.models.MarginMode
 import network.arca.sdk.models.Market
 import network.arca.sdk.models.PositionSide
+import network.arca.sdk.models.SimPosition
 
 // Liquidation estimate (documents/plans/atlas-mainnet/streams/sdk.md, "C.
 // Liquidation price"). Mirrors the Go, TypeScript and Swift SDKs; the shared
@@ -191,4 +192,97 @@ public fun ExchangeState.withLiquidationEstimates(markets: Map<String, Market>, 
         p.copy(liquidationPrice = price?.let { java.math.BigDecimal(it).setScale(8, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() })
     }
     return copy(positions = next)
+}
+
+/** A drafted order for [estimateLiquidationPriceAfterOrder]. */
+@Serializable
+public data class LiquidationOrderDraft(
+    /** Canonical market id, e.g. `gll:4294967297`. */
+    val market: String,
+    /** `buy` or `sell`. */
+    val side: String,
+    /** Size in tokens (decimal string). */
+    val size: String,
+    /** The price the order would fill at (decimal string). */
+    val price: String,
+    /** `cross` (default) or `isolated`. */
+    val marginMode: String? = null,
+    /** Required for an isolated order: its pool is notional / leverage. */
+    val leverage: Int? = null,
+    /** All-in fee rate (decimal string); null uses the market's `takerFeeRate`. */
+    val feeRate: String? = null,
+)
+
+/**
+ * The liquidation price the order's market would have right after a drafted
+ * order fills, on an ATLAS account (`stateSource == "atlas_records"`), by the
+ * same rule as [withLiquidationEstimates]. The account is projected first: the
+ * order merged into the same-market position of the same margin mode at its
+ * price, the fee and any realized P&L moved into the cross USDT; an isolated
+ * order's pool is notional / leverage, taken from the cross USDT. The position
+ * is estimated at the order's price, the others at [mids] or their own marks.
+ *
+ * Null when the order closes the position, when an input is missing (a cross
+ * order needs `marginSummary.crossUsdtQuantity`, which Arca withholds while an
+ * isolated pool is unknown; an isolated order needs `leverage`), for an
+ * isolated order that reduces a position, when no mark liquidates it, and for
+ * any account that is not an ATLAS account (a Hyperliquid ticket keeps
+ * `orderBreakdown`'s estimate).
+ */
+public fun ExchangeState.estimateLiquidationPriceAfterOrder(
+    markets: Map<String, Market>,
+    order: LiquidationOrderDraft,
+    mids: Map<String, String> = emptyMap(),
+): String? {
+    if (stateSource != "atlas_records") return null
+    val q = order.size.toDoubleOrNull() ?: return null
+    val px = order.price.toDoubleOrNull() ?: return null
+    val rate = (order.feeRate ?: markets[order.market]?.takerFeeRate)?.toDoubleOrNull() ?: return null
+    if (q <= 0 || px <= 0 || rate < 0) return null
+    val isolated = order.marginMode == "isolated"
+    val fee = q * px * rate
+    fun fmt(v: Double) = java.math.BigDecimal(v).setScale(12, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+    val list = positions.toMutableList()
+    val at = list.indexOfFirst { it.market == order.market && (it.marginMode == MarginMode.ISOLATED) == isolated }
+    val existing = list.getOrNull(at)
+    val orderSign = if (order.side == "sell") -1.0 else 1.0
+    var size = q
+    var entry = px
+    var sign = orderSign
+    var realized = 0.0
+    if (existing != null) {
+        val s0 = existing.size.toDoubleOrNull() ?: return null
+        val e0 = existing.entryPrice.toDoubleOrNull() ?: return null
+        if (s0 <= 0) return null
+        val sign0 = if (existing.side == PositionSide.SHORT) -1.0 else 1.0
+        if (sign0 == orderSign) {
+            size = s0 + q; entry = (s0 * e0 + q * px) / size; sign = sign0
+        } else {
+            if (isolated) return null
+            realized = minOf(s0, q) * (px - e0) * sign0
+            when {
+                q < s0 -> { size = s0 - q; entry = e0; sign = sign0 }
+                q > s0 -> { size = q - s0; entry = px; sign = orderSign }
+                else -> return null
+            }
+        }
+    }
+    val base = existing ?: SimPosition(id = SimPositionId(""), market = order.market, side = PositionSide.LONG, size = "0", leverage = order.leverage ?: 0)
+    var projected = base.copy(
+        market = order.market, side = if (sign < 0) PositionSide.SHORT else PositionSide.LONG, size = fmt(size), entryPrice = fmt(entry),
+        marginMode = if (isolated) MarginMode.ISOLATED else MarginMode.CROSS, unrealizedPnl = fmt(sign * size * (px - entry)), liquidationPrice = null,
+    )
+    var cash = marginSummary.crossUsdtQuantity?.toDoubleOrNull()
+    if (isolated) {
+        val leverage = order.leverage?.takeIf { it > 0 } ?: return null
+        val pool = q * px / leverage
+        val before = if (existing != null) existing.isolatedMargin?.toDoubleOrNull() ?: return null else 0.0
+        projected = projected.copy(isolatedMargin = fmt(before + pool))
+        cash = cash?.minus(pool + fee)
+    } else {
+        cash = cash?.plus(realized - fee)
+    }
+    val idx = if (at >= 0) { list[at] = projected; at } else { list += projected; list.size - 1 }
+    val next = copy(marginSummary = marginSummary.copy(crossUsdtQuantity = cash?.let(::fmt)), positions = list)
+    return next.withLiquidationEstimates(markets, mids + (order.market to order.price)).positions[idx].liquidationPrice
 }
