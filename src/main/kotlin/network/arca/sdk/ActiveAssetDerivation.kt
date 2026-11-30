@@ -366,7 +366,10 @@ public fun deriveActiveAssetData(
         availableToTrade = toDecimalString(rawAvailableUsd),
         markPx = toDecimalString(markPx),
         feeRate = toDecimalString(feeRate),
-        maintenanceMarginRate = maintenanceMarginRate ?: "0.03",
+        // The 3% default stands in for a Hyperliquid margin table the read
+        // missed. An ATLAS account has no such table to stand in for: its
+        // rate stays unknown (""), so no liquidation is estimated from it.
+        maintenanceMarginRate = maintenanceMarginRate ?: (if (exchangeState.stateSource == "atlas_records") "" else "0.03"),
         marginTiers = marginTiers,
         bidPx = toDecimalString(sellPx),
         askPx = toDecimalString(buyPx),

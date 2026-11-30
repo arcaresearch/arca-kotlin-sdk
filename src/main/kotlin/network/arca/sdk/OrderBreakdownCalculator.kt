@@ -189,6 +189,9 @@ internal fun computeOrderBreakdown(opts: OrderBreakdownOptions): OrderBreakdown 
         if (merged != null && merged.size > 0) {
             val mergedNotional = merged.size * merged.entry
             var mmMerged = 0.0
+            // Without a usable tier table or rate the maintenance margin is
+            // unknown, and an estimate from zero would be a guess.
+            var maintenanceKnown = true
 
             if (tiers != null && tiers.isNotEmpty()) {
                 var mmDeduction = 0.0
@@ -213,12 +216,14 @@ internal fun computeOrderBreakdown(opts: OrderBreakdownOptions): OrderBreakdown 
                 val mmr = opts.maintenanceMarginRate?.toDoubleOrNull()
                 if (mmr != null && mmr >= 0 && mmr.isFinite()) {
                     mmMerged = mmr * mergedNotional
+                } else {
+                    maintenanceKnown = false
                 }
             }
 
             val equityPost = equity - estimatedFee
             val marginAvail = equityPost - (otherMM + mmMerged)
-            if (marginAvail > 0) {
+            if (maintenanceKnown && marginAvail > 0) {
                 // As the mark moves, equity falls at `size` per unit while this
                 // position's own maintenance requirement falls at `mmr * size`
                 // (MM = mmr * size * mark), so the gap closes at only
