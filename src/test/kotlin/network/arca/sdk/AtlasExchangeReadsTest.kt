@@ -14,6 +14,7 @@ import network.arca.sdk.models.TimeInForce
 import network.arca.sdk.models.revalued
 import network.arca.sdk.models.withoutCrossOnlyMarginsForAtlas
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
@@ -89,6 +90,9 @@ class AtlasExchangeReadsTest {
         assertEquals(0, BigDecimal("80").compareTo(BigDecimal(got.marginSummary.equity)))
         assertEquals(0, BigDecimal("1220").compareTo(BigDecimal(got.marginSummary.totalNtlPos)))
         assertEquals(state.marginSummary.copy(totalUnrealizedPnl = "", totalNtlPos = "", equity = ""), got.marginSummary.copy(totalUnrealizedPnl = "", totalNtlPos = "", equity = ""))
+        // The cross summary is the whole account (every position cross) and is re-marked the same way.
+        assertEquals(0, BigDecimal("80").compareTo(BigDecimal(got.crossMarginSummary!!.equity)))
+        assertEquals("30.54", got.crossMarginSummary!!.initialMarginUsed)
     }
 
     private val markets = arcaJson.decodeFromString(
@@ -96,14 +100,23 @@ class AtlasExchangeReadsTest {
         """[{"name":"gll:4294967297","symbol":"BTC","exchange":"gll","index":0,"szDecimals":5,"maxLeverage":40,"onlyIsolated":false,"takerFeeRate":"0.00045","marginTiers":[{"notionalCapUsd":5000000,"imrBps":250,"mmrBps":125},{"imrBps":500,"mmrBps":250}]}]""",
     ).associateBy { it.name }
 
-    /** At the reading's own mark the SDK's buffer equals the venue's; the estimate moves with the mark. */
+    /**
+     * Check 1: at the state's own mark the tiered maintenance reproduces the served
+     * maintenanceMarginRequired and the buffer equals the ledger's (cross USDT + open
+     * P&L - maintenance), one computation at the same marks; the venue's
+     * maintenanceBuffer is not the reference. The estimate moves with the mark.
+     */
     @Test
-    fun theLiquidationEstimateEqualsTheVenueBufferAndMovesWithTheMark() {
+    fun theLiquidationEstimateEqualsTheLedgerBufferAndMovesWithTheMark() {
         val state = data("state-with-figures", ExchangeState.serializer())
         val p = state.positions[0]
         val mark = p.entryPrice.toDouble() + p.unrealizedPnl!!.toDouble() / p.size.toDouble()
-        val buffer = state.marginSummary.crossUsdtQuantity!!.toDouble() + p.size.toDouble() * (mark - p.entryPrice.toDouble()) - p.size.toDouble() * mark * 0.0125
-        assertEquals(state.marginSummary.maintenanceBuffer!!.toDouble(), buffer, 1e-9)
+        val mm = p.size.toDouble() * mark * 0.0125
+        assertEquals(state.marginSummary.maintenanceMarginRequired.toDouble(), mm, 1e-9)
+        val cash = state.marginSummary.crossUsdtQuantity!!.toDouble()
+        val buffer = cash + p.size.toDouble() * (mark - p.entryPrice.toDouble()) - mm
+        val ledger = cash + state.marginSummary.totalUnrealizedPnl.toDouble() - state.marginSummary.maintenanceMarginRequired.toDouble()
+        assertEquals(ledger, buffer, 1e-9)
         val atReading = state.withLiquidationEstimates(markets)
         assertEquals(60000 - 45 / (0.02 * (1 - 0.0125)), atReading.positions[0].liquidationPrice!!.toDouble(), 1e-6)
         val mids = mapOf("gll:4294967297" to "61000")
@@ -113,11 +126,20 @@ class AtlasExchangeReadsTest {
         assertNull(state.positions[0].liquidationPrice)
     }
 
-    /** On an ATLAS state with an isolated position the served margins become unknown; cross-only ATLAS and Hyperliquid keep them. */
+    /**
+     * Arca serves an ATLAS account's cross summary when every position is known to be
+     * cross. With positions and none (an isolated position, or one whose mode no reading
+     * has given) the margins become unknown; a state with the cross summary, one with no
+     * positions, and a Hyperliquid state keep them.
+     */
     @Test
-    fun marginsAreUnknownOnAnAtlasStateWithAnIsolatedPosition() {
-        val state = data("state-with-figures", ExchangeState.serializer())
-        assertEquals("30.54", state.withoutCrossOnlyMarginsForAtlas().marginSummary.initialMarginUsed)
+    fun marginsAreUnknownOnAnAtlasStateWithPositionsAndNoCrossSummary() {
+        val withCross = data("state-with-figures", ExchangeState.serializer())
+        assertNotNull(withCross.crossMarginSummary)
+        assertEquals("30.54", withCross.withoutCrossOnlyMarginsForAtlas().marginSummary.initialMarginUsed)
+        val state = withCross.copy(crossMarginSummary = null)
+        assertEquals("", state.withoutCrossOnlyMarginsForAtlas().marginSummary.initialMarginUsed)
+        assertEquals("30.54", state.copy(positions = emptyList()).withoutCrossOnlyMarginsForAtlas().marginSummary.initialMarginUsed)
         val isolated = state.copy(positions = listOf(state.positions[0].copy(marginMode = network.arca.sdk.models.MarginMode.ISOLATED)))
         val got = isolated.withoutCrossOnlyMarginsForAtlas()
         assertEquals("", got.marginSummary.initialMarginUsed)

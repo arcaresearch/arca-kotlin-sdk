@@ -278,7 +278,10 @@ public fun ExchangeState.revalued(mids: Map<String, String>): ExchangeState {
     // is kept as served and only the positions are re-marked.
     val atlas = stateSource == "atlas_records"
     val newSummary = if (atlas) marginSummary.remarkedForAtlas(newPositions) else marginSummary.revalued(newPositions)
-    val newCross = if (atlas) crossMarginSummary else crossMarginSummary?.revalued(newPositions.filter { it.marginMode == MarginMode.CROSS })
+    // An ATLAS cross summary is served only when every position is cross, so
+    // it is the whole account and is re-marked as the summary is.
+    val newCross = if (atlas) crossMarginSummary?.remarkedForAtlas(newPositions)
+    else crossMarginSummary?.revalued(newPositions.filter { it.marginMode == MarginMode.CROSS })
     return copy(
         marginSummary = newSummary,
         crossMarginSummary = newCross,
@@ -295,15 +298,17 @@ internal fun applyEquityAnchor(points: List<PnlPoint>): List<PnlPoint> =
     points.map { it.copy(valueUsd = it.equityUsd) }
 
 /**
- * On an ATLAS account (`stateSource == "atlas_records"`) with an isolated
- * position, the served margins count the cross book only while `equity` counts
- * the isolated pools too, so equity less either would read too high. Until Arca
- * serves a cross summary, `initialMarginUsed` and `maintenanceMarginRequired`
- * are unknown (empty), never a figure that disagrees with `equity`. Any other
- * state is returned unchanged.
+ * On an ATLAS account (`stateSource == "atlas_records"`) Arca serves
+ * `crossMarginSummary` when every position is known to be cross. With
+ * positions and no cross summary (an isolated position, or one whose mode no
+ * reading has given), the served margins count the cross book only while
+ * `equity` counts the isolated pools too, so equity less either would read too
+ * high: `initialMarginUsed` and `maintenanceMarginRequired` are then unknown
+ * (empty), never a figure that disagrees with `equity`. Any other state is
+ * returned unchanged.
  */
 public fun ExchangeState.withoutCrossOnlyMarginsForAtlas(): ExchangeState =
-    if (stateSource == "atlas_records" && positions.any { it.marginMode == MarginMode.ISOLATED }) {
+    if (stateSource == "atlas_records" && crossMarginSummary == null && positions.isNotEmpty()) {
         copy(marginSummary = marginSummary.copy(initialMarginUsed = "", maintenanceMarginRequired = ""))
     } else {
         this
