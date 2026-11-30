@@ -254,9 +254,15 @@ public data class WalletMoney(
             val sequence = snapshot.watermark.sequence
 
             val cashLegs = cashOwnLegs(snapshot)
+            // With an ATLAS wallet (`usdTotals` present) Cash is shown as one:
+            // its figure is the combined USD Cash, USDC and USDT at par. What
+            // can be paid out stays the HyperEVM side's. An empty figure in
+            // `usdTotals` is one the server could not prove: unknown, never
+            // the USDC side alone.
+            val usd = snapshot.usdTotals
             var cash = MoneyFigure(
                 kind = MoneyFigureKind.Cash,
-                settledMicro = snapshot.cash.balances.confirmedMicro,
+                settledMicro = if (usd != null) usd.cashMicro.takeIf { it.isNotEmpty() } else snapshot.cash.balances.confirmedMicro,
                 availableMicro = snapshot.cash.balances.availableMicro,
                 arriving = legs.cash.arriving + cashLegs.arriving,
                 departing = legs.cash.departing + cashLegs.departing,
@@ -288,16 +294,41 @@ public data class WalletMoney(
                 accounts[account.arcaId] = figure
                 order += account.arcaId
             }
+            // ATLAS trading accounts, by the same arcaId, after the
+            // Hyperliquid ones: equity as the figure (the account's value, as
+            // a Hyperliquid account's total is), USDT at par. The accounts
+            // `usdTotals` counts: set-aside ones and ones not yet open at the
+            // venue are left out.
+            val atlas = snapshot.atlas
+            if (usd != null && atlas != null) {
+                for (account in atlas.accounts) {
+                    if (account.state in ATLAS_STATES_OUTSIDE_TOTALS || accounts.containsKey(account.arcaId)) continue
+                    val ends = legs.accounts[account.arcaId] ?: LegEnds()
+                    accounts[account.arcaId] = MoneyFigure(
+                        kind = MoneyFigureKind.Account(account.arcaId),
+                        settledMicro = account.balances?.equityMicro,
+                        availableMicro = account.balances?.availableMicro,
+                        arriving = ends.arriving,
+                        departing = ends.departing,
+                        asOf = account.asOf,
+                        current = account.current,
+                        source = "atlas_reading",
+                    )
+                    order += account.arcaId
+                }
+            }
 
+            // With an ATLAS wallet the total is `usdTotals` (USDC and USDT at
+            // par), so Cash and every account, ATLAS ones included, add up to it.
             var total = MoneyFigure(
                 kind = MoneyFigureKind.Total,
-                settledMicro = snapshot.totals.totalMicro,
+                settledMicro = if (usd != null) usd.totalMicro.takeIf { it.isNotEmpty() } else snapshot.totals.totalMicro,
                 availableMicro = null,
                 arriving = legs.total.arriving + cashLegs.arriving,
                 departing = legs.total.departing + cashLegs.departing,
                 asOf = snapshot.composedAt.takeIf { it.isNotEmpty() },
-                current = snapshot.totals.current,
-                source = "totals",
+                current = usd?.current ?: snapshot.totals.current,
+                source = if (usd == null) "totals" else "usd_totals",
             )
 
             val framed = snapshot.operations.mapNotNull { it.requestIdOrNull }.toSet() + snapshot.operations.map { it.operationId }
@@ -329,10 +360,14 @@ public data class WalletMoney(
 
             return WalletMoney(
                 total = total, cash = cash, accounts = accounts, accountOrder = order, operations = snapshot.operations,
-                watermark = snapshot.watermark, complete = snapshot.totals.complete, current = snapshot.totals.current,
+                watermark = snapshot.watermark, complete = usd?.complete ?: snapshot.totals.complete,
+                current = usd?.current ?: snapshot.totals.current,
                 diagnostics = diagnostics, snapshot = snapshot,
             )
         }
+
+        /** ATLAS account states that `usdTotals` does not count. */
+        internal val ATLAS_STATES_OUTSIDE_TOTALS: Set<String> = setOf("set_aside", "awaiting_account", "opening")
 
         internal class LegEnds(
             val arriving: MutableList<MoneyLeg> = mutableListOf(),

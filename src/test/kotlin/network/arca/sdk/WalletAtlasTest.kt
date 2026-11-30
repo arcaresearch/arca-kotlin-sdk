@@ -81,7 +81,8 @@ class WalletAtlasTest {
         val with = fixture("01-atlas-current")
         assertNotNull(with.cashBalances)
         assertNotNull(with.atlas)
-        assertEquals(fixture("00-without-atlas"), with.copy(cashBalances = null, atlas = null))
+        assertNotNull(with.usdTotals)
+        assertEquals(fixture("00-without-atlas"), with.copy(cashBalances = null, atlas = null, usdTotals = null))
     }
 
     @Test
@@ -106,12 +107,14 @@ class WalletAtlasTest {
         assertEquals("2026-11-29T20:15:04.123000Z", usdt.readAt)
         assertEquals("2026-11-29T20:16:03.123000Z", usdt.staleAt)
         assertTrue(usdt.current)
-        // The USDC totals and every money figure are the USDC side alone.
+        // `totals` stays the USDC side alone; the money frame shows Cash as
+        // one, both balances at par, from `usdTotals`.
         assertEquals(usdc.amountMicro, snapshot.totals.cashMicro)
+        assertEquals("127630000", snapshot.usdTotals?.cashMicro)
         val with = WalletMoney.compose(snapshot)
         val without = WalletMoney.compose(fixture("00-without-atlas"))
-        assertEquals(without.total.settledMicro, with.total.settledMicro)
-        assertEquals(without.cash.settledMicro, with.cash.settledMicro)
+        assertEquals("127630000", with.cash.settledMicro)
+        assertEquals(without.cash.availableMicro, with.cash.availableMicro)
     }
 
     @Test
