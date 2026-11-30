@@ -74,9 +74,13 @@ import kotlin.math.roundToLong
  * @param venue Venue the exchange object trades against — `"hl-sim"` (default)
  *   provisions a simulated Hyperliquid account; `"hl"` provisions a live one;
  *   `"gll-testnet"` provisions an account on LayerZero's ATLAS testnet CLOB
- *   (development realms only, gated by the platform's GLL feature flag). A
- *   bare `"gll"` is NOT accepted — that token is reserved for a future GLL
- *   mainnet.
+ *   (development realms only, gated by the platform's GLL feature flag).
+ *   `"gll"` is ATLAS mainnet, a separate venue, and this method cannot create
+ *   one: the create of a user's ATLAS trading account must carry the owner
+ *   wallet's signed consent (`metadata.gllOwnerConsent`), which this method
+ *   does not send, and Arca refuses it without. Once created, it trades
+ *   through the same exchange methods, with mainnet ids `gll:<u64>` kept as
+ *   strings.
  *
  *   ATLAS notes: markets carry the `gllt` prefix and NUMERIC canonical ids
  *   (`gllt:3`) with no human meaning, so resolve rather than build —
