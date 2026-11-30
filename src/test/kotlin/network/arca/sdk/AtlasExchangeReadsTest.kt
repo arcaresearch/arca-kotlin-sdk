@@ -12,6 +12,7 @@ import network.arca.sdk.models.PositionListResponse
 import network.arca.sdk.models.SimOrder
 import network.arca.sdk.models.TimeInForce
 import network.arca.sdk.models.revalued
+import network.arca.sdk.models.withoutCrossOnlyMarginsForAtlas
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -110,6 +111,20 @@ class AtlasExchangeReadsTest {
         val b61 = 40 + 0.02 * 2000 - 0.02 * 61000 * 0.0125
         assertEquals(61000 - b61 / (0.02 * (1 - 0.0125)), moved.positions[0].liquidationPrice!!.toDouble(), 1e-6)
         assertNull(state.positions[0].liquidationPrice)
+    }
+
+    /** On an ATLAS state with an isolated position the served margins become unknown; cross-only ATLAS and Hyperliquid keep them. */
+    @Test
+    fun marginsAreUnknownOnAnAtlasStateWithAnIsolatedPosition() {
+        val state = data("state-with-figures", ExchangeState.serializer())
+        assertEquals("30.54", state.withoutCrossOnlyMarginsForAtlas().marginSummary.initialMarginUsed)
+        val isolated = state.copy(positions = listOf(state.positions[0].copy(marginMode = network.arca.sdk.models.MarginMode.ISOLATED)))
+        val got = isolated.withoutCrossOnlyMarginsForAtlas()
+        assertEquals("", got.marginSummary.initialMarginUsed)
+        assertEquals("", got.marginSummary.maintenanceMarginRequired)
+        assertEquals("60", got.marginSummary.equity)
+        assertEquals("45", got.marginSummary.maintenanceBuffer)
+        assertEquals("30.54", isolated.copy(stateSource = null).withoutCrossOnlyMarginsForAtlas().marginSummary.initialMarginUsed)
     }
 
     @Test

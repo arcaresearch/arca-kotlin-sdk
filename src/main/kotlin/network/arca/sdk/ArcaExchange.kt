@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import network.arca.sdk.internal.arcaJson
+import network.arca.sdk.models.withoutCrossOnlyMarginsForAtlas
 import network.arca.sdk.models.ActiveAssetData
 import network.arca.sdk.models.AssetFeeEntry
 import network.arca.sdk.models.Candle
@@ -119,7 +120,7 @@ public fun Arca.ensurePerpsExchange(
 
 /** Get exchange account state (equity, margin, positions, orders). */
 public suspend fun Arca.getExchangeState(objectId: String): ExchangeState =
-    client.get("/objects/$objectId/exchange/state")
+    client.get<ExchangeState>("/objects/$objectId/exchange/state").withoutCrossOnlyMarginsForAtlas()
 
 /**
  * Get active asset trading data: max trade sizes, margin, mark price, fee rate.

@@ -24,6 +24,7 @@ import network.arca.sdk.models.ObjectValuation
 import network.arca.sdk.models.PathAggregation
 import network.arca.sdk.models.RealmEvent
 import network.arca.sdk.models.revalued
+import network.arca.sdk.models.withoutCrossOnlyMarginsForAtlas
 import java.time.Instant
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicBoolean
@@ -570,7 +571,8 @@ private suspend fun Arca.watchExchangeStateOnWorker(objectId: String, exchange: 
      * has landed since. The single write path for pushes, re-reads and the
      * periodic refresh.
      */
-    fun applyObservation(state: ExchangeState, epoch: Long) {
+    fun applyObservation(served: ExchangeState, epoch: Long) {
+        val state = served.withoutCrossOnlyMarginsForAtlas()
         synchronized(observationLock) {
             // The epoch orders this read against pushes that arrived while it
             // was in flight; the read time orders it against the state already

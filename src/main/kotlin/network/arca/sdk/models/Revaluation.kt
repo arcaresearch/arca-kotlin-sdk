@@ -293,3 +293,18 @@ public fun ExchangeState.revalued(mids: Map<String, String>): ExchangeState {
  */
 internal fun applyEquityAnchor(points: List<PnlPoint>): List<PnlPoint> =
     points.map { it.copy(valueUsd = it.equityUsd) }
+
+/**
+ * On an ATLAS account (`stateSource == "atlas_records"`) with an isolated
+ * position, the served margins count the cross book only while `equity` counts
+ * the isolated pools too, so equity less either would read too high. Until Arca
+ * serves a cross summary, `initialMarginUsed` and `maintenanceMarginRequired`
+ * are unknown (empty), never a figure that disagrees with `equity`. Any other
+ * state is returned unchanged.
+ */
+public fun ExchangeState.withoutCrossOnlyMarginsForAtlas(): ExchangeState =
+    if (stateSource == "atlas_records" && positions.any { it.marginMode == MarginMode.ISOLATED }) {
+        copy(marginSummary = marginSummary.copy(initialMarginUsed = "", maintenanceMarginRequired = ""))
+    } else {
+        this
+    }
