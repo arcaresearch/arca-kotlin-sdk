@@ -81,13 +81,34 @@ class AtlasWalletMoneyTest {
         assertFalse(money.current)
     }
 
-    /** A total the server could not prove is served empty: unknown, never the USDC side alone. */
+    /** A total the SDK cannot vouch for at all (components served empty) is unknown, never the USDC side alone. */
     @Test
     fun anUnprovenTotalIsUnknown() {
-        val usd = arcaJson.parseToJsonElement("""{"currency":"USD","cashMicro":"127630000","movingMicro":"0","tradingMicro":"41500000","totalMicro":"","complete":false,"current":false,"staleAt":"2026-11-29T20:16:03.123000Z"}""")
+        val usd = arcaJson.parseToJsonElement("""{"currency":"USD","cashMicro":"","movingMicro":"","tradingMicro":"","totalMicro":"","complete":false,"current":false,"staleAt":"2026-11-29T20:16:03.123000Z"}""")
         val wire = JsonObject(arcaJson.parseToJsonElement(raw("01-atlas-current")).jsonObject + ("usdTotals" to usd))
         val money = WalletMoney.compose(arcaJson.decodeFromString(WalletSnapshot.serializer(), wire.toString()))
         assertNull(money.total.settledMicro)
+        assertNull(money.cash.settledMicro)
         assertFalse(money.complete)
+    }
+
+    /**
+     * 2026-11-30, Gobi Live: an unfunded ATLAS wallet made `usdTotals` appear, the server
+     * could not prove the source wallet's part and served the total empty, and the owner's
+     * known Cash and total showed as unavailable. From that server's frame (two Hyperliquid
+     * accounts, an unproven source) the total is the custody total, not current; from a
+     * server with the fix it is served.
+     */
+    @Test
+    fun anUnprovenSourceDoesNotBlankTheTotal() {
+        val before = WalletMoney.compose(fixture("06-atlas-unproven-source-before-fix"))
+        assertEquals("400240000", before.total.settledMicro)
+        assertFalse(before.total.current)
+        assertEquals("usd_custody", before.total.source)
+        assertEquals("2630000", before.cash.settledMicro)
+        assertEquals(listOf("trading", "trading2"), before.accountOrder)
+        val fixed = WalletMoney.compose(fixture("05-atlas-unproven-source"))
+        assertEquals("400240000", fixed.total.settledMicro)
+        assertEquals("usd_totals", fixed.total.source)
     }
 }

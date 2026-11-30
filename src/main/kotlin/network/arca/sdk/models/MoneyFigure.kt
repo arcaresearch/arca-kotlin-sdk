@@ -320,15 +320,21 @@ public data class WalletMoney(
 
             // With an ATLAS wallet the total is `usdTotals` (USDC and USDT at
             // par), so Cash and every account, ATLAS ones included, add up to it.
+            // A server that could not prove the source wallet's part served the
+            // total empty (2026-11-30: an owner's known Cash and total shown as
+            // unavailable). The custody money is still known: the total is then
+            // Cash + moving + trading from `usdTotals`, not current, source
+            // "usd_custody". Components that do not parse leave it unknown.
+            val custody = usd?.takeIf { it.totalMicro.isEmpty() }?.let(::custodyMicro)
             var total = MoneyFigure(
                 kind = MoneyFigureKind.Total,
-                settledMicro = if (usd != null) usd.totalMicro.takeIf { it.isNotEmpty() } else snapshot.totals.totalMicro,
+                settledMicro = if (usd != null) usd.totalMicro.takeIf { it.isNotEmpty() } ?: custody else snapshot.totals.totalMicro,
                 availableMicro = null,
                 arriving = legs.total.arriving + cashLegs.arriving,
                 departing = legs.total.departing + cashLegs.departing,
                 asOf = snapshot.composedAt.takeIf { it.isNotEmpty() },
-                current = usd?.current ?: snapshot.totals.current,
-                source = if (usd == null) "totals" else "usd_totals",
+                current = if (custody != null) false else usd?.current ?: snapshot.totals.current,
+                source = if (usd == null) "totals" else if (custody != null) "usd_custody" else "usd_totals",
             )
 
             val framed = snapshot.operations.mapNotNull { it.requestIdOrNull }.toSet() + snapshot.operations.map { it.operationId }
@@ -364,6 +370,19 @@ public data class WalletMoney(
                 current = usd?.current ?: snapshot.totals.current,
                 diagnostics = diagnostics, snapshot = snapshot,
             )
+        }
+
+        /** Cash + moving + trading from `usdTotals`; null unless each is a canonical integer (Cash and moving non-negative, trading signed). */
+        internal fun custodyMicro(usd: WalletUSDTotals): String? {
+            fun integer(s: String, signed: Boolean): java.math.BigInteger? {
+                val digits = if (signed && s.startsWith("-")) s.substring(1) else s
+                if (digits.isEmpty() || !digits.all { it in '0'..'9' } || (digits.length > 1 && digits[0] == '0')) return null
+                return s.toBigInteger()
+            }
+            val cash = integer(usd.cashMicro, false) ?: return null
+            val moving = integer(usd.movingMicro, false) ?: return null
+            val trading = integer(usd.tradingMicro, true) ?: return null
+            return (cash + moving + trading).toString()
         }
 
         /** ATLAS account states that `usdTotals` does not count. */
