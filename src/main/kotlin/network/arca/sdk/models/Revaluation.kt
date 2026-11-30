@@ -278,9 +278,9 @@ public fun ExchangeState.revalued(mids: Map<String, String>): ExchangeState {
     // is kept as served and only the positions are re-marked.
     val atlas = stateSource == "atlas_records"
     val newSummary = if (atlas) marginSummary.remarkedForAtlas(newPositions) else marginSummary.revalued(newPositions)
-    // An ATLAS cross summary is served only when every position is cross, so
-    // it is the whole account and is re-marked as the summary is.
-    val newCross = if (atlas) crossMarginSummary?.remarkedForAtlas(newPositions)
+    // An ATLAS cross summary is the cross book: re-marked from the cross
+    // positions only, as Arca composes it (cross USDT + cross P&L).
+    val newCross = if (atlas) crossMarginSummary?.remarkedForAtlas(newPositions.filter { it.marginMode == MarginMode.CROSS })
     else crossMarginSummary?.revalued(newPositions.filter { it.marginMode == MarginMode.CROSS })
     return copy(
         marginSummary = newSummary,
@@ -299,9 +299,9 @@ internal fun applyEquityAnchor(points: List<PnlPoint>): List<PnlPoint> =
 
 /**
  * On an ATLAS account (`stateSource == "atlas_records"`) Arca serves
- * `crossMarginSummary` when every position is known to be cross. With
- * positions and no cross summary (an isolated position, or one whose mode no
- * reading has given), the served margins count the cross book only while
+ * `crossMarginSummary`, the cross book, while every position's mode and every
+ * isolated pool is known. With positions and no cross summary, the served
+ * margins count the cross book only while
  * `equity` counts the isolated pools too, so equity less either would read too
  * high: `initialMarginUsed` and `maintenanceMarginRequired` are then unknown
  * (empty), never a figure that disagrees with `equity`. Any other state is

@@ -95,6 +95,17 @@ class AtlasExchangeReadsTest {
         assertEquals("30.54", got.crossMarginSummary!!.initialMarginUsed)
     }
 
+    /** The cross summary is the cross book: an isolated position's P&L stays out of it. */
+    @Test
+    fun theCrossSummaryIsRemarkedFromTheCrossPositionsOnly() {
+        val state = data("state-with-figures", ExchangeState.serializer())
+        val isolated = state.positions[0].copy(id = SimPositionId("pos_2"), market = "gll:4294967298",
+            marginMode = network.arca.sdk.models.MarginMode.ISOLATED, isolatedMargin = "50", unrealizedPnl = "7")
+        val got = state.copy(positions = state.positions + isolated).revalued(mapOf("gll:4294967297" to "61000"))
+        assertEquals(0, BigDecimal("80").compareTo(BigDecimal(got.crossMarginSummary!!.equity)))
+        assertEquals(0, BigDecimal("40").compareTo(BigDecimal(got.crossMarginSummary!!.totalUnrealizedPnl)))
+    }
+
     private val markets = arcaJson.decodeFromString(
         kotlinx.serialization.builtins.ListSerializer(network.arca.sdk.models.Market.serializer()),
         """[{"name":"gll:4294967297","symbol":"BTC","exchange":"gll","index":0,"szDecimals":5,"maxLeverage":40,"onlyIsolated":false,"takerFeeRate":"0.00045","marginTiers":[{"notionalCapUsd":5000000,"imrBps":250,"mmrBps":125},{"imrBps":500,"mmrBps":250}]}]""",
