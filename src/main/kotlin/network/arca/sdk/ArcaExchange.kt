@@ -1171,6 +1171,7 @@ public fun Arca.getMinOrderSize(
 ): MinOrderSize = computeMinOrderSize(
     szDecimals = market.szDecimals,
     minNotionalUsd = market.minOrderNotionalUsd ?: getOrderLimits().minOrderNotionalUsd,
+    minQuantity = market.minOrderSize,
     price = price,
     reduceOnly = reduceOnly,
     isTrigger = isTrigger,
@@ -1194,6 +1195,7 @@ public suspend fun Arca.getMinOrderSize(
     return computeMinOrderSize(
         szDecimals = m?.szDecimals ?: 5,
         minNotionalUsd = m?.minOrderNotionalUsd ?: getOrderLimits().minOrderNotionalUsd,
+        minQuantity = m?.minOrderSize,
         price = price,
         reduceOnly = reduceOnly,
         isTrigger = isTrigger,
@@ -1234,13 +1236,19 @@ public suspend fun Arca.validateOrderSize(
 private fun computeMinOrderSize(
     szDecimals: Int,
     minNotionalUsd: Double,
+    minQuantity: String? = null,
     price: Double,
     reduceOnly: Boolean,
     isTrigger: Boolean,
     sizeToMax: Boolean,
 ): MinOrderSize {
     val factor = 10.0.pow(szDecimals)
-    val tick = 1.0 / factor
+    // The smallest size: one unit of precision, or the venue's own minimum
+    // quantity where the market states one (an ATLAS market's minOrderSize, one
+    // lot, which applies to every order), rounded up to the precision.
+    var tick = 1.0 / factor
+    val quantity = minQuantity?.toDoubleOrNull()
+    if (quantity != null && quantity.isFinite() && quantity > tick) tick = ceil(quantity * factor - 1e-6) / factor
 
     // Reduce-only and unsized trigger orders are exempt from the notional
     // minimum — any positive size down to one tick is allowed.
