@@ -180,4 +180,23 @@ class WalletAtlasTest {
         assertFalse(snapshot.cashBalances!![0].current)
         assertTrue(snapshot.atlas!!.accounts.isEmpty())
     }
+
+    /** The Cash allocation record with every member, written by the server's own types. */
+    @Test
+    fun theCashAccountDecodesEveryMember() {
+        val a = arcaJson.decodeFromString(network.arca.sdk.models.WalletCashAccount.serializer(), raw("07-cash-account"))
+        assertEquals(3L, a.permissionVersion)
+        assertEquals(1796001900L, a.recoveryReadyAt)
+        assertTrue(a.recoveryCommitted)
+        assertEquals("2600000", a.defaultAvailableMicro)
+        assertEquals("0x000000000000000000000000000000000000000d", a.depositAddresses.first().address)
+        assertEquals("30000", a.depositAddresses.first().pendingBalance)
+        assertTrue(a.depositAddresses.first().preferred)
+        assertEquals(listOf("opr_1", "opr_2"), a.activity.map { it.operationId })
+        assertEquals("auto_deposit", a.activity[0].attribution)
+        assertEquals("consent_expired", a.activity[1].reason)
+        assertNull(a.activity[1].amount)
+        val old = arcaJson.decodeFromString(network.arca.sdk.models.WalletCashAccount.serializer(), """{"arcaPath":"/u/cash","accountStatus":"active"}""")
+        assertTrue(old.depositAddresses.isEmpty())
+    }
 }

@@ -398,6 +398,63 @@ public data class WalletCashAccount(
     val arcaPath: String = "",
     val localId: String = "",
     val accountStatus: String = "",
+    /** The Cash account's permission version on chain. */
+    val permissionVersion: Long = 0,
+    /** Unix seconds from which a committed recovery may run; 0 when none. */
+    val recoveryReadyAt: Long = 0,
+    val recoveryCommitted: Boolean = false,
+    /** The default allocation's balance and what of it is available, and Cash not yet allocated, in micro-USDC. */
+    val defaultMicro: String = "",
+    val defaultAvailableMicro: String = "",
+    val unallocatedMicro: String = "",
+    /** The Cash account's deposit addresses (auto-deposit). */
+    val depositAddresses: List<WalletCashDepositAddress> = emptyList(),
+    /** The Cash account's recent operations. */
+    val activity: List<WalletCashOperation> = emptyList(),
+)
+
+/** One of the Cash account's deposit addresses: money sent to [address] on [chainId] is swept into Cash; [pendingBalance] arrived and is not swept yet. */
+@Serializable
+public data class WalletCashDepositAddress(
+    val id: String = "",
+    val boundaryId: String = "",
+    val chain: String = "",
+    val chainId: String = "",
+    val tokenAddress: String = "",
+    val address: String = "",
+    val method: String = "",
+    val version: Int = 0,
+    val recipeId: String = "",
+    val factoryAddress: String = "",
+    val lifecycle: String = "",
+    val preferred: Boolean = false,
+    val pendingBalance: String = "",
+    val blockNumber: Long = 0,
+)
+
+/** One Cash operation in `cashAccount.activity`; optional members are null when the server leaves them out. */
+@Serializable
+public data class WalletCashOperation(
+    val id: String = "",
+    val operationId: String = "",
+    val boundaryId: String = "",
+    val arcaPath: String = "",
+    val kind: String = "",
+    val status: String = "",
+    val createdAt: String = "",
+    val arcaId: String? = null,
+    val allocationAccountId: String? = null,
+    val depositAddressId: String? = null,
+    val amount: String? = null,
+    val txHash: String? = null,
+    val updatedAt: String? = null,
+    val error: String? = null,
+    /** The bounded failure code set with [error] when [status] is failed. */
+    val reason: String? = null,
+    val actionProposalId: String? = null,
+    val counterpart: String? = null,
+    val attribution: String? = null,
+    val reference: String? = null,
 )
 
 /**
