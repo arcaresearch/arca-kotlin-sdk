@@ -20,6 +20,8 @@ class CrossingRouteListTest {
         val nulls = arcaJson.decodeFromString(WalletCashRoutePreview.serializer(),
             """{"route":"cash_to_cash","direction":"into_atlas","allowed":false,"reason":"route_disabled","minimumRaw":null,"limitedBy":null,"typicalSeconds":120}""")
         assertEquals("route_disabled", nulls.reason); assertEquals("", nulls.minimumRaw); assertEquals("", nulls.limitedBy)
+        assertEquals(0L, old.maxSeconds)
+        assertEquals(2400L, arcaJson.decodeFromString(WalletCashRoutePreview.serializer(), """{"typicalSeconds":150,"maxSeconds":2400}""").maxSeconds)
     }
 
     @Test fun aRouteThatIsNotLiveSurfacesItsCodeOnce(): Unit = runBlocking {

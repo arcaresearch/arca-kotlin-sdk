@@ -557,4 +557,10 @@ public data class WalletCashRoutePreview(
     val routeMaxReadAt: String = "",
     val routeMaxStaleAt: String = "",
     val typicalSeconds: Long = 0,
+    /**
+     * The time within which a crossing that is not refused arrives; [typicalSeconds] is how long
+     * one usually takes. Neither is a promise nor the into-ATLAS deadline. 0 means unknown (an
+     * older server).
+     */
+    val maxSeconds: Long = 0,
 )

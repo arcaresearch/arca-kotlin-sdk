@@ -508,10 +508,12 @@ public data class WalletMoney(
             // then `in_transit` toward its destination until the ledger shows
             // both ends. Only with `usdTotals`, when ATLAS Cash and accounts are figures.
             if (snapshot.usdTotals != null) {
+                // An operation with moving rows (a crossing) is drawn from them alone.
+                val inMoving = snapshot.moving.mapTo(HashSet()) { it.operationId }
                 for (op in snapshot.atlasOperations.orEmpty()) {
                     val move = op.move ?: continue
                     val atlas = move.atlas ?: continue
-                    if (op.status != "pending" || move.amountRaw.isEmpty()) continue
+                    if (op.status != "pending" || move.amountRaw.isEmpty() || op.operationId in inMoving) continue
                     val stage = if (atlas.bookedAt.isNullOrEmpty()) MoneyLegStage.RESERVED else MoneyLegStage.IN_TRANSIT
                     val fromParty = atlasCounterparty(atlas.from, snapshot)
                     val toParty = atlasCounterparty(atlas.to, snapshot)
