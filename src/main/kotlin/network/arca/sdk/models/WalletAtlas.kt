@@ -160,4 +160,6 @@ public data class WalletUSDTotals(
     val complete: Boolean = false,
     val current: Boolean = false,
     val staleAt: String = "",
+    /** Coherent source-wallet contribution. When present, totalMicro includes source + cash + moving + trading without changing Cash or availability. Null on older custody-scope totals. */
+    val sourceMicro: String? = null,
 )

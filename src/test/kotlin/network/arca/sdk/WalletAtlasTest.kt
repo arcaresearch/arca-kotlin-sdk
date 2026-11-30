@@ -50,8 +50,20 @@ class WalletAtlasTest {
         assertEquals("/cash", got.cashBalances?.first()?.arcaPath)
         assertEquals("271500000", got.usdTotals?.totalMicro)
         assertEquals(false, got.usdTotals?.current)
+        assertNull(got.usdTotals?.sourceMicro)
         assertEquals(base.totals, got.totals)
         assertNull(base.usdTotals)
+
+        val wholeTotal = arcaJson.parseToJsonElement("""{"currency":"USD","sourceMicro":"7000000","cashMicro":"225000000","movingMicro":"5000000","tradingMicro":"41500000","totalMicro":"278500000","complete":true,"current":false,"staleAt":"2026-11-29T20:16:03.123000Z"}""")
+        val wholeWire = JsonObject(wire + ("usdTotals" to wholeTotal))
+        val whole = arcaJson.decodeFromString(WalletSnapshot.serializer(), wholeWire.toString())
+        assertEquals("7000000", whole.usdTotals?.sourceMicro)
+        assertEquals("278500000", whole.usdTotals?.totalMicro)
+        assertEquals(got.usdTotals?.cashMicro, whole.usdTotals?.cashMicro)
+        assertEquals(got.cash, whole.cash)
+        assertEquals(got.totals, whole.totals)
+        val roundTrip = arcaJson.decodeFromString(WalletSnapshot.serializer(), encoded(whole).toString())
+        assertEquals("7000000", roundTrip.usdTotals?.sourceMicro)
     }
 
     @Test
