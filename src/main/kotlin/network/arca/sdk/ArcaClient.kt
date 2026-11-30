@@ -76,6 +76,22 @@ public class ArcaClient(
         body: JsonElement? = null,
     ): T = requestTyped("POST", path, query, body, serializer())
 
+    /**
+     * One transmission: a gateway failure is not resent. An unknown answer is
+     * recovered by reading state, never by an automatic replay.
+     */
+    internal suspend inline fun <reified T> postOnce(
+        path: String,
+        query: Map<String, String>? = null,
+        body: JsonElement? = null,
+    ): T = postOnceTyped(path, query, body, serializer())
+
+    @PublishedApi
+    internal suspend fun <T> postOnceTyped(path: String, query: Map<String, String>?, body: JsonElement?, deserializer: KSerializer<T>): T {
+        currentCoroutineContext().ensureActive()
+        return requestOnce("POST", path, query, body, deserializer)
+    }
+
     public suspend inline fun <reified T> patch(
         path: String,
         query: Map<String, String>? = null,

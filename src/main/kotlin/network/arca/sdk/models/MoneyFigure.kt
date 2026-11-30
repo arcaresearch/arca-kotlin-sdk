@@ -130,7 +130,9 @@ public data class MoneyFigure(
     val settledMicro: String?,
     /**
      * What the figure can pay out now: Cash `availableMicro`, an account's `withdrawableMicro` plus `spotMicro`;
-     * null for the total and for an account with no well-formed balances.
+     * null for the total and for an account with no well-formed balances. With `usdTotals` served, Cash's
+     * [settledMicro] is both Cash balances (HyperEVM USDC plus ATLAS USDT) but its [availableMicro] stays what the
+     * HyperEVM Cash wallet can pay out, never ATLAS USDT: show it as its own line, never as a share of the figure.
      */
     val availableMicro: String?,
     /** Money on its way in, one leg per operation. */
@@ -340,7 +342,9 @@ public data class WalletMoney(
                 source = if (usd == null) "totals" else if (custody != null) "usd_custody" else "usd_totals",
             )
 
-            val framed = snapshot.operations.mapNotNull { it.requestIdOrNull }.toSet() + snapshot.operations.map { it.operationId }
+            // An ATLAS move the frame lists retires its prediction too.
+            val framed = snapshot.operations.mapNotNull { it.requestIdOrNull }.toSet() + snapshot.operations.map { it.operationId } +
+                snapshot.atlasOperations.orEmpty().map { it.operationId }
             for (prediction in predictions) {
                 if (prediction.requestId in framed || (prediction.operationId != null && prediction.operationId in framed)) continue
                 val predicted = predictedLegs(prediction, snapshot)
@@ -423,6 +427,7 @@ public data class WalletMoney(
         }
 
         internal fun counterparty(endpoint: WalletEndpoint, snapshot: WalletSnapshot): MoneyCounterparty {
+            if (endpoint.isCash && isAtlasCash(endpoint.arcaIdOrNull, endpoint.addressOrNull, snapshot)) return MoneyCounterparty.Cash
             if (endpoint.isCash) {
                 // Only an unqualified local-prediction sentinel implies this wallet.
                 val identities = listOf(endpoint.boundaryIdOrNull to snapshot.boundaryId,
@@ -433,11 +438,40 @@ public data class WalletMoney(
             }
             endpoint.arcaIdOrNull?.let { arcaId ->
                 val account = snapshot.account(arcaId)
-                return if (account != null) MoneyCounterparty.Account(arcaId, account.name) else MoneyCounterparty.Unknown(arcaId)
+                if (account != null) return MoneyCounterparty.Account(arcaId, account.name)
+                val atlas = snapshot.atlas?.account(arcaId)
+                return if (atlas != null) MoneyCounterparty.Account(arcaId, atlas.labels?.get("name")) else MoneyCounterparty.Unknown(arcaId)
             }
             if (endpoint.kind == "external" || endpoint.addressOrNull != null || (endpoint.kind.isNotEmpty() && endpoint.kind != "cash")) {
                 return MoneyCounterparty.External(endpoint.addressOrNull)
             }
+            return MoneyCounterparty.Unknown(null)
+        }
+
+        /**
+         * An end that is this wallet's ATLAS Cash: with `usdTotals`, Cash on
+         * screen is both Cash balances, so it is the same figure. Named by the
+         * ATLAS wallet's address or by the Zero-side Cash object.
+         */
+        internal fun isAtlasCash(arcaId: String?, address: String?, snapshot: WalletSnapshot): Boolean {
+            if (snapshot.usdTotals == null) return false
+            val atlas = snapshot.atlas ?: return false
+            if (!address.isNullOrEmpty() && address.equals(atlas.wallet.address, ignoreCase = true)) return true
+            if (!arcaId.isNullOrEmpty() && snapshot.cashBalances?.firstOrNull { it.side == "zero" }?.arcaId == arcaId) return true
+            return false
+        }
+
+        /** An ATLAS move's end as a counterparty: ATLAS Cash, an ATLAS account by arcaId, or unknown. */
+        internal fun atlasCounterparty(end: FundingV9AtlasMoveEnd, snapshot: WalletSnapshot): MoneyCounterparty {
+            if (end.kind == "cash") {
+                return if (end.address.isNullOrEmpty() || isAtlasCash(end.arcaId, end.address, snapshot)) MoneyCounterparty.Cash
+                else MoneyCounterparty.External(end.address)
+            }
+            if (!end.arcaId.isNullOrEmpty()) {
+                val atlas = snapshot.atlas?.account(end.arcaId)
+                return if (atlas != null) MoneyCounterparty.Account(end.arcaId, atlas.labels?.get("name")) else MoneyCounterparty.Unknown(end.arcaId)
+            }
+            if (!end.address.isNullOrEmpty()) return MoneyCounterparty.External(end.address)
             return MoneyCounterparty.Unknown(null)
         }
 
@@ -468,6 +502,29 @@ public data class WalletMoney(
                 }
                 if (toParty.crossesWallet && !fromParty.crossesWallet) out.total.departing += departing
                 if (fromParty.crossesWallet && !toParty.crossesWallet) out.total.arriving += arriving
+            }
+            // ATLAS moves are not in `moving`; they are in `atlasOperations`. A
+            // pending one is `reserved` (at both ends) until the venue books it,
+            // then `in_transit` toward its destination until the ledger shows
+            // both ends. Only with `usdTotals`, when ATLAS Cash and accounts are figures.
+            if (snapshot.usdTotals != null) {
+                for (op in snapshot.atlasOperations.orEmpty()) {
+                    val move = op.move ?: continue
+                    val atlas = move.atlas ?: continue
+                    if (op.status != "pending" || move.amountRaw.isEmpty()) continue
+                    val stage = if (atlas.bookedAt.isNullOrEmpty()) MoneyLegStage.RESERVED else MoneyLegStage.IN_TRANSIT
+                    val fromParty = atlasCounterparty(atlas.from, snapshot)
+                    val toParty = atlasCounterparty(atlas.to, snapshot)
+                    val startedAt = op.createdAt.ifEmpty { null }
+                    val departing = MoneyLeg(op.operationId, null, op.kind, MoneyDirection.OUTGOING, stage, move.amountRaw, toParty, startedAt = startedAt)
+                    val arriving = MoneyLeg(op.operationId, null, op.kind, MoneyDirection.INCOMING, stage, move.amountRaw, fromParty, startedAt = startedAt)
+                    if (stage == MoneyLegStage.RESERVED) {
+                        place(departing, fromParty, out)
+                        place(arriving, toParty, out)
+                    } else if (toParty.isListed) place(arriving, toParty, out) else place(departing, fromParty, out)
+                    if (toParty.crossesWallet && !fromParty.crossesWallet) out.total.departing += departing
+                    if (fromParty.crossesWallet && !toParty.crossesWallet) out.total.arriving += arriving
+                }
             }
             return out
         }
@@ -578,7 +635,7 @@ public data class WalletMoney(
             }
             if (moved != null) return MoneyChange(moved.cause, delta, sequence, moved.retired, moved.status)
             if (delta == "0") return null
-            if (account != null && account.balances?.typedSource == WalletNativeBalanceSource.HYPERLIQUID_WS) {
+            if ((account != null && account.balances?.typedSource == WalletNativeBalanceSource.HYPERLIQUID_WS) || figure.source == "atlas_reading") {
                 return MoneyChange(MoneyChange.Cause.Venue, delta, sequence)
             }
             return null
@@ -605,6 +662,21 @@ public data class WalletMoney(
                     touched += op.operationId to op.kind
                 }
             }
+            val beforeAtlas = previousMoney.snapshot.atlasOperations.orEmpty().associateBy { it.operationId }
+            for (op in snapshot.atlasOperations.orEmpty()) {
+                val atlas = op.move?.atlas ?: continue
+                val ends = listOf(atlasCounterparty(atlas.from, snapshot), atlasCounterparty(atlas.to, snapshot))
+                val touchesFigure = when (val kind = figure.kind) {
+                    is MoneyFigureKind.Cash -> ends.any { it is MoneyCounterparty.Cash }
+                    is MoneyFigureKind.Account -> ends.any { it is MoneyCounterparty.Account && it.arcaId == kind.arcaId }
+                    is MoneyFigureKind.Total -> ends.any { it.crossesWallet }
+                }
+                if (!touchesFigure) continue
+                val old = beforeAtlas[op.operationId]
+                if (old == null || old.stage != op.stage || old.status != op.status || old.move?.atlas?.bookedAt != atlas.bookedAt) {
+                    touched += op.operationId to op.kind
+                }
+            }
             val cashStatus = HashMap<String, String>()
             if (figure.kind is MoneyFigureKind.Cash || figure.kind is MoneyFigureKind.Total) {
                 val beforeCash = previousMoney.snapshot.cash.operations.associateBy { it.id }
@@ -620,7 +692,8 @@ public data class WalletMoney(
                 }
             }
             val (id, kind) = touched.firstOrNull() ?: return null
-            val status = snapshot.operations.firstOrNull { it.operationId == id }?.status ?: cashStatus[id]
+            val status = snapshot.operations.firstOrNull { it.operationId == id }?.status
+                ?: snapshot.atlasOperations?.firstOrNull { it.operationId == id }?.status ?: cashStatus[id]
             return Moved(MoneyChange.Cause.Operation(id, kind), retired[id], status)
         }
 

@@ -3,7 +3,12 @@ package network.arca.sdk
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import network.arca.sdk.internal.arcaJson
+import network.arca.sdk.models.MoneyChange
+import network.arca.sdk.models.MoneyCounterparty
 import network.arca.sdk.models.MoneyFigure
+import network.arca.sdk.models.MoneyLegStage
+import network.arca.sdk.models.MoneyPrediction
+import network.arca.sdk.models.WalletEndpoint
 import network.arca.sdk.models.WalletMoney
 import network.arca.sdk.models.WalletSnapshot
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -130,5 +135,67 @@ class AtlasWalletMoneyTest {
         val gap = WalletMoney.compose(before.snapshot.copy(accounting = before.snapshot.accounting!!.copy(sourceMicro = "1000000000")))
         assertNull(gap.total.settledMicro)
         assertEquals("2630000", gap.cash.settledMicro)
+    }
+
+    // Review finding, 2026-11-30: the money frame read in-flight legs only from moving and
+    // operations, never from atlasOperations, so an ATLAS move showed nothing arriving or
+    // departing; predictions could not name an ATLAS end and were never retired by the
+    // frame; change was never set on an ATLAS account.
+    @Test
+    fun anAtlasMoveShowsInFlightOnItsTwoEnds() {
+        val reserved = WalletMoney.compose(fixture("08-atlas-move-reserved"))
+        assertEquals(1, reserved.cash.departing.size)
+        val departing = reserved.cash.departing[0]
+        assertEquals("opr_atlas_move", departing.operationId)
+        assertEquals(MoneyLegStage.RESERVED, departing.stage)
+        assertEquals("10000000", departing.amountMicro)
+        assertEquals("obj_open", (departing.counterparty as MoneyCounterparty.Account).arcaId)
+        val arriving = reserved.account("obj_open")!!.arriving.single()
+        assertEquals(MoneyLegStage.RESERVED, arriving.stage)
+        assertEquals(MoneyCounterparty.Cash, arriving.counterparty)
+        assertTrue(reserved.total.arriving.isEmpty())
+        assertTrue(reserved.total.departing.isEmpty())
+
+        val booked = WalletMoney.compose(fixture("09-atlas-move-booked"))
+        assertTrue(booked.cash.departing.isEmpty())
+        assertEquals(listOf(MoneyLegStage.IN_TRANSIT), booked.account("obj_open")!!.arriving.map { it.stage })
+
+        val done = WalletMoney.compose(fixture("10-atlas-move-completed"), previous = booked)
+        assertTrue(done.account("obj_open")!!.arriving.isEmpty())
+        val change = done.account("obj_open")!!.change!!
+        assertEquals(MoneyChange.Cause.Operation("opr_atlas_move", "cash_to_trading"), change.cause)
+        assertEquals("succeeded", change.operationStatus)
+    }
+
+    @Test
+    fun aPredictionNamesAtlasEndsAndTheFrameRetiresIt() {
+        val prediction = MoneyPrediction("req-1", "opr_atlas_move", "cash_to_trading", "10000000",
+            from = WalletEndpoint(kind = "cash", address = "0xaa"), to = WalletEndpoint(kind = "trading", arcaId = "obj_open"))
+        val before = WalletMoney.compose(fixture("01-atlas-current"), predictions = listOf(prediction))
+        val departing = before.cash.departing.single()
+        assertTrue(departing.predicted)
+        assertEquals("obj_open", (departing.counterparty as MoneyCounterparty.Account).arcaId)
+        val arriving = before.account("obj_open")!!.arriving.single()
+        assertTrue(arriving.predicted)
+        assertEquals(MoneyCounterparty.Cash, arriving.counterparty)
+
+        val framed = WalletMoney.compose(fixture("08-atlas-move-reserved"), predictions = listOf(prediction))
+        assertEquals(1, framed.cash.departing.size)
+        assertFalse(framed.cash.departing[0].predicted)
+    }
+
+    @Test
+    fun aChangeInAnAtlasReadingIsTheVenues() {
+        val before = fixture("01-atlas-current")
+        val atlas = before.atlas!!
+        val moved = atlas.accounts[0].copy(balances = atlas.accounts[0].balances!!.copy(equityMicro = "42000000"))
+        val after = before.copy(
+            watermark = before.watermark.copy(sequence = before.watermark.sequence + 1),
+            atlas = atlas.copy(accounts = listOf(moved) + atlas.accounts.drop(1)),
+        )
+        val money = WalletMoney.compose(after, previous = WalletMoney.compose(before))
+        val change = money.account("obj_open")!!.change!!
+        assertEquals(MoneyChange.Cause.Venue, change.cause)
+        assertEquals("500000", change.deltaMicro)
     }
 }
