@@ -126,5 +126,9 @@ class AtlasWalletMoneyTest {
         val fixed = WalletMoney.compose(fixture("05-atlas-unproven-source"))
         assertEquals("400240000", fixed.total.settledMicro)
         assertEquals("usd_totals", fixed.total.source)
+        // A source balance that is known but could not be placed (a deposit in flight) keeps the total unknown.
+        val gap = WalletMoney.compose(before.snapshot.copy(accounting = before.snapshot.accounting!!.copy(sourceMicro = "1000000000")))
+        assertNull(gap.total.settledMicro)
+        assertEquals("2630000", gap.cash.settledMicro)
     }
 }

@@ -325,7 +325,10 @@ public data class WalletMoney(
             // unavailable). The custody money is still known: the total is then
             // Cash + moving + trading from `usdTotals`, not current, source
             // "usd_custody". Components that do not parse leave it unknown.
-            val custody = usd?.takeIf { it.totalMicro.isEmpty() }?.let(::custodyMicro)
+            // Only with no source amount known: a source balance that is known
+            // but could not be placed (a deposit in flight) keeps the total
+            // unknown, never the smaller custody total.
+            val custody = usd?.takeIf { it.totalMicro.isEmpty() && snapshot.accounting?.sourceMicro == null }?.let(::custodyMicro)
             var total = MoneyFigure(
                 kind = MoneyFigureKind.Total,
                 settledMicro = if (usd != null) usd.totalMicro.takeIf { it.isNotEmpty() } ?: custody else snapshot.totals.totalMicro,
