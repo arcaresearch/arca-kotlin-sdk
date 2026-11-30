@@ -202,6 +202,10 @@ public fun PathAggregation.revalued(mids: Map<String, String>): PathAggregation 
  * position unchanged.
  */
 public fun SimPosition.revalued(mids: Map<String, String>): SimPosition {
+    // No booked entry price (an ATLAS position may lack one): P&L cannot be
+    // derived, so the position is left as served rather than valued against
+    // an entry of zero.
+    if (entryPrice.isEmpty()) return this
     val mid = mids[market] ?: return this
     val markDec = parseDecimalOrNull(mid) ?: return this
     val sizeDec = parseDecimalOrZero(size)
@@ -213,7 +217,8 @@ public fun SimPosition.revalued(mids: Map<String, String>): SimPosition {
     val roe = if (marginDec.signum() > 0) pnl.divide(marginDec, MathContext.DECIMAL128) else BigDecimal.ZERO
     return copy(
         unrealizedPnl = decToString(pnl),
-        returnOnEquity = decToString(roe),
+        // Unknown margin (an ATLAS position) leaves return on equity as served.
+        returnOnEquity = if (marginUsed.isEmpty()) returnOnEquity else decToString(roe),
         positionValue = decToString(posVal),
         error = null,
     )
@@ -244,8 +249,12 @@ internal fun SimMarginSummary.revalued(positions: List<SimPosition>): SimMarginS
 public fun ExchangeState.revalued(mids: Map<String, String>): ExchangeState {
     if (pricingMode == PricingMode.SERVER || tradingAllocation != null) return this
     val newPositions = positions.map { it.revalued(mids) }
-    val newSummary = marginSummary.revalued(newPositions)
-    val newCross = crossMarginSummary?.revalued(newPositions.filter { it.marginMode == MarginMode.CROSS })
+    // An ATLAS account's summary is Arca's stored reading with its margin
+    // figures unknown: re-marking would show all equity as withdrawable, so it
+    // is kept as served and only the positions are re-marked.
+    val atlas = stateSource == "atlas_records"
+    val newSummary = if (atlas) marginSummary else marginSummary.revalued(newPositions)
+    val newCross = if (atlas) crossMarginSummary else crossMarginSummary?.revalued(newPositions.filter { it.marginMode == MarginMode.CROSS })
     return copy(
         marginSummary = newSummary,
         crossMarginSummary = newCross,

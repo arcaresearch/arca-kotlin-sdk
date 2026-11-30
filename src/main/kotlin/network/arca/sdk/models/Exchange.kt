@@ -10,23 +10,35 @@ import network.arca.sdk.SimPositionId
 
 // MARK: - Exchange state
 
+/**
+ * The venue account. For an ATLAS trading account (`stateSource ==
+ * "atlas_records"`) Arca has no record of a name or of venue timestamps, and
+ * before the venue confirms the account it has no id either: each of those
+ * decodes as an empty string rather than failing the read.
+ */
 @Serializable
 public data class SimAccount(
-    public val id: SimAccountId,
-    public val realmId: RealmId,
-    public val name: String,
-    public val createdAt: String,
-    public val updatedAt: String,
+    public val id: SimAccountId = SimAccountId(""),
+    public val realmId: RealmId = RealmId(""),
+    public val name: String = "",
+    public val createdAt: String = "",
+    public val updatedAt: String = "",
 )
 
+/**
+ * The account's margin and equity. For an ATLAS trading account Arca serves
+ * only what its records give ([equity], [availableToWithdraw], [totalRawUsd],
+ * as of `observedAt`); a figure it has no record of decodes as an empty
+ * string, which means unknown, never zero.
+ */
 @Serializable
 public data class SimMarginSummary(
-    public val equity: String,
-    public val initialMarginUsed: String,
-    public val maintenanceMarginRequired: String,
-    public val availableToWithdraw: String,
-    public val totalNtlPos: String,
-    public val totalUnrealizedPnl: String,
+    public val equity: String = "",
+    public val initialMarginUsed: String = "",
+    public val maintenanceMarginRequired: String = "",
+    public val availableToWithdraw: String = "",
+    public val totalNtlPos: String = "",
+    public val totalUnrealizedPnl: String = "",
     public val totalRawUsd: String? = null,
 )
 
@@ -38,9 +50,11 @@ public data class SimPosition(
     public val market: String,
     public val side: PositionSide,
     public val size: String,
-    public val entryPrice: String,
+    /** Empty when Arca has no booked entry price (an ATLAS position may lack one). */
+    public val entryPrice: String = "",
     public val leverage: Int,
-    public val marginUsed: String,
+    /** Empty for an ATLAS position: Arca has no record of its margin. Unknown, not zero. */
+    public val marginUsed: String = "",
     /** Margin mode. Isolated positions carry their own collateral. */
     public val marginMode: MarginMode = MarginMode.CROSS,
     /** Locked collateral for an isolated position; null for cross positions. */
@@ -108,6 +122,12 @@ public data class SimOrder(
     public val cancelReason: String? = null,
     public val createdAt: String? = null,
     public val updatedAt: String? = null,
+    /**
+     * ATLAS trading accounts only, on `listOrders`: `true` for an order placed
+     * on the account outside Arca (the owner's own key or another app's),
+     * `false` for one Arca placed. Null on every other venue.
+     */
+    public val placedOutsideArca: Boolean? = null,
 ) {
     /** True when the order reached a terminal status and has at least one fill. */
     public val isTerminalWithFills: Boolean
@@ -200,7 +220,8 @@ public data class ExchangeIntent(
 public data class ExchangeState(
     public val stateRefreshIntervalMs: Long? = null,
     public val account: SimAccount,
-    public val marginSummary: SimMarginSummary,
+    /** Every figure empty (unknown) for an ATLAS account with no stored reading, which has no margin summary. */
+    public val marginSummary: SimMarginSummary = SimMarginSummary(),
     public val crossMarginSummary: SimMarginSummary? = null,
     public val crossMaintenanceMarginUsed: String? = null,
     public val positions: List<SimPosition> = emptyList(),
