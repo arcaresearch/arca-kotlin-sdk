@@ -73,6 +73,22 @@ class AtlasWalletMoneyTest {
         assertTrue(money.complete)
     }
 
+    /**
+     * Review finding 5 (2026-11-30): combined Cash took its figure from `usdTotals` but its
+     * freshness and time from the HyperEVM Cash alone, so a stale ATLAS part showed as
+     * current. Combined Cash is current only while every part is, and as of its oldest part.
+     */
+    @Test
+    fun combinedCashIsNotCurrentWhenTheAtlasPartIsStale() {
+        val stale = WalletMoney.compose(fixture("02-atlas-stale"))
+        assertFalse(stale.cash.current)
+        assertEquals("2026-11-29T20:15:03.123000Z", stale.cash.asOf)
+        val current = WalletMoney.compose(fixture("01-atlas-current"))
+        assertTrue(current.cash.current)
+        assertEquals("2026-11-29T20:15:03.123000Z", current.cash.asOf)
+        assertEquals("2026-11-29T20:15:04.000000Z", WalletMoney.compose(fixture("00-without-atlas")).cash.asOf)
+    }
+
     @Test
     fun aStaleReadingMakesTheFrameNotCurrent() {
         val money = WalletMoney.compose(fixture("02-atlas-stale"))

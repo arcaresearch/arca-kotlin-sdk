@@ -266,8 +266,8 @@ public data class WalletMoney(
                 availableMicro = snapshot.cash.balances.availableMicro,
                 arriving = legs.cash.arriving + cashLegs.arriving,
                 departing = legs.cash.departing + cashLegs.departing,
-                asOf = snapshot.cash.balances.asOf.time,
-                current = snapshot.cash.walletState != WalletState.UNAVAILABLE.wire,
+                asOf = combinedCashAsOf(snapshot),
+                current = combinedCashCurrent(snapshot),
                 source = "cash",
             )
 
@@ -370,6 +370,26 @@ public data class WalletMoney(
                 current = usd?.current ?: snapshot.totals.current,
                 diagnostics = diagnostics, snapshot = snapshot,
             )
+        }
+
+        /**
+         * Combined Cash (with `usdTotals`) is current only while every part is: the HyperEVM
+         * Cash wallet and the ATLAS Cash part. Without an ATLAS wallet, the HyperEVM Cash's own.
+         */
+        internal fun combinedCashCurrent(snapshot: WalletSnapshot): Boolean {
+            val hyperevm = snapshot.cash.walletState != WalletState.UNAVAILABLE.wire
+            val zero = snapshot.cashBalances?.firstOrNull { it.side == "zero" }
+            return if (snapshot.usdTotals == null || zero == null) hyperevm else hyperevm && zero.current
+        }
+
+        /** Combined Cash is as of its oldest part. */
+        internal fun combinedCashAsOf(snapshot: WalletSnapshot): String? {
+            val hyperevm = snapshot.cash.balances.asOf.time
+            val zero = snapshot.cashBalances?.firstOrNull { it.side == "zero" }?.asOf?.takeIf { it.isNotEmpty() }
+            if (snapshot.usdTotals == null || zero == null) return hyperevm
+            val h = hyperevm?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() } ?: return zero
+            val z = runCatching { java.time.Instant.parse(zero) }.getOrNull() ?: return hyperevm
+            return if (z.isBefore(h)) zero else hyperevm
         }
 
         /** Cash + moving + trading from `usdTotals`; null unless each is a canonical integer (Cash and moving non-negative, trading signed). */
