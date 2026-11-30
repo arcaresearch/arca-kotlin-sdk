@@ -5,8 +5,12 @@ import kotlinx.serialization.json.jsonObject
 import network.arca.sdk.internal.arcaJson
 import network.arca.sdk.models.ExchangeState
 import network.arca.sdk.models.OrderListResponse
+import network.arca.sdk.models.OrderSide
+import network.arca.sdk.models.OrderStatus
+import network.arca.sdk.models.OrderType
 import network.arca.sdk.models.PositionListResponse
 import network.arca.sdk.models.SimOrder
+import network.arca.sdk.models.TimeInForce
 import network.arca.sdk.models.revalued
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -61,6 +65,14 @@ class AtlasExchangeReadsTest {
     fun ordersSayWhetherTheyWerePlacedOutsideArca() {
         val orders = data("orders", OrderListResponse.serializer()).orders
         assertEquals(listOf(false, true), orders.map { it.placedOutsideArca })
+        assertEquals(listOf(OrderStatus.OPEN, OrderStatus.PENDING), orders.map { it.status })
+        assertEquals(listOf(TimeInForce.GTC, TimeInForce.ALO), orders.map { it.timeInForce })
+        assertEquals(listOf(OrderType.LIMIT, OrderType.LIMIT), orders.map { it.orderType })
+        assertEquals(listOf(OrderSide.BUY, OrderSide.SELL), orders.map { it.side })
+        assertEquals(listOf(null, "accepted"), orders.map { it.venueStatus })
+        assertTrue(orders[1].venueTimeInForce != null)
+        val state = data("state", ExchangeState.serializer())
+        assertEquals(listOf(null, "accepted"), state.openOrders.map { it.venueStatus })
         val positions = data("positions", PositionListResponse.serializer()).positions
         assertEquals("59000", positions[0].entryPrice)
     }

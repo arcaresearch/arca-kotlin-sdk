@@ -128,6 +128,14 @@ public data class SimOrder(
      * `false` for one Arca placed. Null on every other venue.
      */
     public val placedOutsideArca: Boolean? = null,
+    /**
+     * An ATLAS order's own words from the venue, present only when [status]
+     * or [timeInForce] (always one of the shared values) is not their exact
+     * equivalent: `accepted` is PENDING, `expired` CANCELLED, `rejected`
+     * FAILED, a post-only order ALO. Null on every other venue.
+     */
+    public val venueStatus: String? = null,
+    public val venueTimeInForce: String? = null,
 ) {
     /** True when the order reached a terminal status and has at least one fill. */
     public val isTerminalWithFills: Boolean
