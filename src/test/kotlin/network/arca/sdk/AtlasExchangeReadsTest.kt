@@ -79,12 +79,43 @@ class AtlasExchangeReadsTest {
 
     /** Re-marking keeps the served summary: recomputing would show all equity as withdrawable. */
     @Test
-    fun revaluationKeepsTheServedSummary() {
-        val state = data("state", ExchangeState.serializer())
+    fun revaluationRemarksTotalsAndKeepsTheVenueFigures() {
+        val state = data("state-with-figures", ExchangeState.serializer())
         val got = state.revalued(mapOf("gll:4294967297" to "61000"))
-        assertEquals(state.marginSummary, got.marginSummary)
         assertEquals(0, BigDecimal("40").compareTo(BigDecimal(got.positions[0].unrealizedPnl)))
         assertNull(got.positions[0].returnOnEquity)
+        assertEquals(0, BigDecimal("40").compareTo(BigDecimal(got.marginSummary.totalUnrealizedPnl)))
+        assertEquals(0, BigDecimal("80").compareTo(BigDecimal(got.marginSummary.equity)))
+        assertEquals(0, BigDecimal("1220").compareTo(BigDecimal(got.marginSummary.totalNtlPos)))
+        assertEquals(state.marginSummary.copy(totalUnrealizedPnl = "", totalNtlPos = "", equity = ""), got.marginSummary.copy(totalUnrealizedPnl = "", totalNtlPos = "", equity = ""))
+    }
+
+    private val markets = arcaJson.decodeFromString(
+        kotlinx.serialization.builtins.ListSerializer(network.arca.sdk.models.Market.serializer()),
+        """[{"name":"gll:4294967297","symbol":"BTC","exchange":"gll","index":0,"szDecimals":5,"maxLeverage":40,"onlyIsolated":false,"takerFeeRate":"0.00045","marginTiers":[{"notionalCapUsd":5000000,"imrBps":250,"mmrBps":125},{"imrBps":500,"mmrBps":250}]}]""",
+    ).associateBy { it.name }
+
+    /** At the reading's own mark the SDK's buffer equals the venue's; the estimate moves with the mark. */
+    @Test
+    fun theLiquidationEstimateEqualsTheVenueBufferAndMovesWithTheMark() {
+        val state = data("state-with-figures", ExchangeState.serializer())
+        val p = state.positions[0]
+        val mark = p.entryPrice.toDouble() + p.unrealizedPnl!!.toDouble() / p.size.toDouble()
+        val buffer = state.marginSummary.crossUsdtQuantity!!.toDouble() + p.size.toDouble() * (mark - p.entryPrice.toDouble()) - p.size.toDouble() * mark * 0.0125
+        assertEquals(state.marginSummary.maintenanceBuffer!!.toDouble(), buffer, 1e-9)
+        val atReading = state.withLiquidationEstimates(markets)
+        assertEquals(60000 - 45 / (0.02 * (1 - 0.0125)), atReading.positions[0].liquidationPrice!!.toDouble(), 1e-6)
+        val mids = mapOf("gll:4294967297" to "61000")
+        val moved = state.revalued(mids).withLiquidationEstimates(markets, mids)
+        val b61 = 40 + 0.02 * 2000 - 0.02 * 61000 * 0.0125
+        assertEquals(61000 - b61 / (0.02 * (1 - 0.0125)), moved.positions[0].liquidationPrice!!.toDouble(), 1e-6)
+        assertNull(state.positions[0].liquidationPrice)
+    }
+
+    @Test
+    fun theEstimateIsAbsentWithoutItsInputs() {
+        assertNull(data("state", ExchangeState.serializer()).withLiquidationEstimates(markets, mapOf("gll:4294967297" to "61000")).positions[0].liquidationPrice)
+        assertNull(data("state-with-figures", ExchangeState.serializer()).withLiquidationEstimates(emptyMap()).positions[0].liquidationPrice)
     }
 
     @Test

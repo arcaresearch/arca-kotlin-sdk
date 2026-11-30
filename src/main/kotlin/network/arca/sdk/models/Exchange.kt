@@ -40,6 +40,18 @@ public data class SimMarginSummary(
     public val totalNtlPos: String = "",
     public val totalUnrealizedPnl: String = "",
     public val totalRawUsd: String? = null,
+    /**
+     * The account's distance to liquidation where the venue reports one (ATLAS:
+     * the cross margin balance less cross maintenance margin). Null on
+     * Hyperliquid.
+     */
+    public val maintenanceBuffer: String? = null,
+    /**
+     * The cross book's USDT on an ATLAS account, served only when the venue's
+     * own figures say the liquidation arithmetic holds (no haircut collateral);
+     * without it there is no liquidation estimate. Null on Hyperliquid.
+     */
+    public val crossUsdtQuantity: String? = null,
 )
 
 @Serializable

@@ -1,6 +1,9 @@
 package network.arca.sdk
 
 import kotlinx.serialization.Serializable
+import network.arca.sdk.models.ExchangeState
+import network.arca.sdk.models.MarginMode
+import network.arca.sdk.models.Market
 import network.arca.sdk.models.PositionSide
 
 // Liquidation estimate (documents/plans/atlas-mainnet/streams/sdk.md, "C.
@@ -113,4 +116,79 @@ public fun estimateLiquidationPrice(input: LiquidationEstimateInput): Double? {
     val a = points.last()
     val slope = buffer(a + 1) - buffer(a)
     return if (slope < 0) a - buffer(a) / slope else null
+}
+
+/** The maintenance margin of a notional over the tiers, each slice at its own rate; null for unusable tiers. */
+internal fun progressiveMaintenance(tiers: List<MaintenanceMarginTier>?, notional: Double): Double? {
+    if (tiers.isNullOrEmpty()) return null
+    val sorted = tiers.sortedWith(compareBy<MaintenanceMarginTier> { it.notionalCapUsd == null }.thenBy { it.notionalCapUsd ?: 0L })
+    var total = 0.0
+    var lower = 0.0
+    for (t in sorted) {
+        if (t.mmrBps < 0) return null
+        val cap = t.notionalCapUsd?.let { if (it > 0) it.toDouble() else return null }
+        val hi = cap?.let { minOf(notional, it) } ?: notional
+        if (hi > lower) total += (hi - lower) * t.mmrBps / 10000.0
+        if (cap == null || notional <= cap) break
+        lower = cap
+    }
+    return total
+}
+
+/**
+ * Each position's `liquidationPrice` on an ATLAS account (`stateSource ==
+ * "atlas_records"`), estimated with [estimateLiquidationPrice] at the current
+ * marks so it moves with the price: [mids], else the reading's own mark (entry
+ * plus open P&L over size). [markets] is market metadata by canonical id
+ * (`marginTiers`, `takerFeeRate`).
+ *
+ * A cross position needs `marginSummary.crossUsdtQuantity` (served only when the
+ * venue's own figures confirm the arithmetic) and the mark, entry, size and tiers
+ * of every cross position, since the buffer is the whole cross book's. An
+ * isolated position needs its `isolatedMargin`, entry, tiers and the market's
+ * `takerFeeRate`. Where an input is missing the position keeps what Arca served;
+ * where the inputs are complete and no mark liquidates it, the field is
+ * cleared. Any other account is returned unchanged. [watchExchangeState] applies
+ * it for you.
+ */
+public fun ExchangeState.withLiquidationEstimates(markets: Map<String, Market>, mids: Map<String, String> = emptyMap()): ExchangeState {
+    if (stateSource != "atlas_records" || positions.isEmpty()) return this
+    data class Leg(val size: Double, val entry: Double, val mark: Double, val signed: Double, val tiers: List<MaintenanceMarginTier>?, val ok: Boolean)
+    val legs = positions.map { p ->
+        val size = p.size.toDoubleOrNull()
+        val entry = p.entryPrice.toDoubleOrNull()
+        var mark = mids[p.market]?.toDoubleOrNull()?.takeIf { it > 0 }
+        if (mark == null) {
+            val pnl = p.unrealizedPnl?.toDoubleOrNull()
+            if (pnl != null && size != null && entry != null && size > 0) mark = entry + pnl / (if (p.side == PositionSide.SHORT) -size else size)
+        }
+        val tiers = markets[p.market]?.marginTiers
+        val ok = size != null && entry != null && mark != null && size > 0 && mark > 0 && !tiers.isNullOrEmpty()
+        Leg(size ?: 0.0, entry ?: 0.0, mark ?: 0.0, if (p.side == PositionSide.SHORT) -(size ?: 0.0) else (size ?: 0.0), tiers, ok)
+    }
+    var crossBuffer: Double? = marginSummary.crossUsdtQuantity?.toDoubleOrNull()
+    if (crossBuffer != null) {
+        for ((i, p) in positions.withIndex()) {
+            if (p.marginMode == MarginMode.ISOLATED) continue
+            val mm = progressiveMaintenance(legs[i].tiers, legs[i].size * legs[i].mark)
+            if (!legs[i].ok || mm == null) { crossBuffer = null; break }
+            crossBuffer = crossBuffer!! + legs[i].signed * (legs[i].mark - legs[i].entry) - mm
+        }
+    }
+    val next = positions.mapIndexed { i, p ->
+        val l = legs[i]
+        val tiers = l.tiers
+        if (!l.ok || tiers == null) return@mapIndexed p
+        val input = if (p.marginMode == MarginMode.ISOLATED) {
+            val pool = p.isolatedMargin ?: return@mapIndexed p
+            val rate = markets[p.market]?.takerFeeRate ?: return@mapIndexed p
+            LiquidationEstimateInput(p.side, "isolated", p.size, l.mark.toString(), tiers, entryPrice = p.entryPrice, isolatedMargin = pool, feeReserveRate = rate)
+        } else {
+            val buffer = crossBuffer ?: return@mapIndexed p
+            LiquidationEstimateInput(p.side, "cross", p.size, l.mark.toString(), tiers, crossBuffer = buffer.toString())
+        }
+        val price = estimateLiquidationPrice(input)
+        p.copy(liquidationPrice = price?.let { java.math.BigDecimal(it).setScale(8, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() })
+    }
+    return copy(positions = next)
 }

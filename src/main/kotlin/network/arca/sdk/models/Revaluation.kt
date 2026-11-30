@@ -225,6 +225,30 @@ public fun SimPosition.revalued(mids: Map<String, String>): SimPosition {
 }
 
 /**
+ * An ATLAS summary between readings: what moves with the mark (total open P&L,
+ * open notional, and equity as the account's USDT plus open P&L) is re-marked
+ * from the positions; the venue's figures (margins, buffer, cross USDT,
+ * withdrawable) stay as served. A total needs every position's figure, else the
+ * served one is kept.
+ */
+internal fun SimMarginSummary.remarkedForAtlas(positions: List<SimPosition>): SimMarginSummary {
+    if (positions.isEmpty()) return this
+    fun sum(value: (SimPosition) -> String?): BigDecimal? {
+        var total = BigDecimal.ZERO
+        for (p in positions) total += value(p)?.toBigDecimalOrNull() ?: return null
+        return total
+    }
+    val pnl = sum { it.unrealizedPnl }
+    val notional = sum { it.positionValue }
+    val raw = totalRawUsd?.toBigDecimalOrNull()
+    return copy(
+        totalUnrealizedPnl = pnl?.let { decToString(it) } ?: totalUnrealizedPnl,
+        totalNtlPos = notional?.let { decToString(it) } ?: totalNtlPos,
+        equity = if (pnl != null && raw != null) decToString(raw + pnl) else equity,
+    )
+}
+
+/**
  * Returns a copy with `totalUnrealizedPnl`, `equity`, and `availableToWithdraw`
  * recomputed from revalued positions.
  */
@@ -253,7 +277,7 @@ public fun ExchangeState.revalued(mids: Map<String, String>): ExchangeState {
     // figures unknown: re-marking would show all equity as withdrawable, so it
     // is kept as served and only the positions are re-marked.
     val atlas = stateSource == "atlas_records"
-    val newSummary = if (atlas) marginSummary else marginSummary.revalued(newPositions)
+    val newSummary = if (atlas) marginSummary.remarkedForAtlas(newPositions) else marginSummary.revalued(newPositions)
     val newCross = if (atlas) crossMarginSummary else crossMarginSummary?.revalued(newPositions.filter { it.marginMode == MarginMode.CROSS })
     return copy(
         marginSummary = newSummary,

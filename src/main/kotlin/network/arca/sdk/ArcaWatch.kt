@@ -500,6 +500,12 @@ private suspend fun Arca.watchExchangeStateOnWorker(objectId: String, exchange: 
     val stream = ExchangeStateWatchStream()
     val visible = positionView(objectId)
     val structural = MutableStateFlow<ExchangeState?>(null)
+    // Market metadata for an ATLAS account's liquidation estimates, loaded once.
+    val markets = java.util.concurrent.atomic.AtomicReference<Map<String, network.arca.sdk.models.Market>?>(null)
+    fun estimates(state: ExchangeState, cur: Map<String, String>): ExchangeState {
+        val loaded = markets.get()
+        return if (state.stateSource != "atlas_records" || loaded == null) state else state.withLiquidationEstimates(loaded, cur)
+    }
     val mids = MutableStateFlow<Map<String, String>>(emptyMap())
     val jobs = mutableListOf<Job>()
     val observationLock = Any()
@@ -584,7 +590,7 @@ private suspend fun Arca.watchExchangeStateOnWorker(objectId: String, exchange: 
                 ws.updatePriceMarkets(priceInterest, state.positions.map { it.market }.toSet(), observationEpoch)
                 val cur = mids.value
                 stream.setState(WatchStreamState.CONNECTED)
-                val value = if (cur.isEmpty()) state else state.revalued(cur)
+                val value = estimates(if (cur.isEmpty()) state else state.revalued(cur), cur)
                 stream.push(value)
                 visible.observe(value)
             }
@@ -650,6 +656,22 @@ private suspend fun Arca.watchExchangeStateOnWorker(objectId: String, exchange: 
         visible.observe(initial)
         stream.setState(WatchStreamState.CONNECTED)
     }
+    if (initial.stateSource == "atlas_records") {
+        // The tiers for an ATLAS account's liquidation estimates; the current
+        // state is re-emitted with them once they arrive.
+        jobs += scope.launch {
+            val meta = runCatching { getMarketMeta() }.getOrNull() ?: return@launch
+            markets.set(meta.universe.associateBy { it.name })
+            synchronized(observationLock) {
+                val base = structural.value
+                if (!stopped.get() && base != null) {
+                    val cur = mids.value
+                    val value = estimates(if (cur.isEmpty()) base else base.revalued(cur), cur)
+                    stream.push(value); visible.observe(value)
+                }
+            }
+        }
+    }
 
     jobs += scope.launch {
         ws.statusStream.collect { s ->
@@ -707,7 +729,7 @@ private suspend fun Arca.watchExchangeStateOnWorker(objectId: String, exchange: 
                 val base = structural.value
                 if (stopped.get() || base == null) null else Triple(observationEpoch, base, mids.value)
             } ?: return@collect
-            val value = input.second.revalued(input.third)
+            val value = estimates(input.second.revalued(input.third), input.third)
             coroutineContext.ensureActive()
             synchronized(observationLock) {
                 if (!stopped.get() && observationEpoch == input.first) {

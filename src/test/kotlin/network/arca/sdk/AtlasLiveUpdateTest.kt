@@ -103,6 +103,25 @@ class AtlasLiveUpdateTest {
         assertEquals(2, run(atlasState(), withIntents = false).restReads)
     }
 
+    /** The estimate reaches the app through the unchanged watcher once the tiers load. */
+    @Test
+    fun theWatcherFillsTheLiquidationEstimateForAnAtlasAccount() = runBlocking {
+        val file = File("../testdata/atlas-exchange-reads/state-with-figures.json")
+        assumeTrue(file.isFile, "fixtures not present")
+        val state = arcaJson.parseToJsonElement(file.readText()).jsonObject["data"].toString()
+        val server = MockWebServer().apply { dispatcher = LiveDispatcher(state); start() }
+        try {
+            val arca = Arca(token = fakeJwt(), baseUrl = server.url("/").toString().trimEnd('/'))
+            val stream = arca.watchExchangeState(objectId = "obj_1")
+            val filled = withTimeoutOrNull(3_000) { stream.exchangeState.first { it?.positions?.firstOrNull()?.liquidationPrice != null } }
+            assertNotNull(filled, "the estimate never reached the watcher")
+            assertEquals(60000 - 45 / (0.02 * (1 - 0.0125)), filled!!.positions[0].liquidationPrice!!.toDouble(), 1e-6)
+            stream.stop()
+        } finally {
+            server.shutdown()
+        }
+    }
+
     private fun fakeJwt(): String {
         val enc = Base64.getUrlEncoder().withoutPadding()
         return enc.encodeToString("""{"alg":"HS256","typ":"JWT"}""".toByteArray()) + "." +
@@ -119,6 +138,9 @@ private class LiveDispatcher(state: String) : Dispatcher() {
         val path = (request.path ?: "").substringBefore("?")
         return when {
             path.endsWith("/exchange/state") -> { count.incrementAndGet(); json(stateBody) }
+            path.endsWith("/exchange/market/meta") -> json(
+                """{"success":true,"data":{"universe":[{"name":"gll:4294967297","symbol":"BTC","exchange":"gll","index":0,"szDecimals":5,"maxLeverage":40,"onlyIsolated":false,"takerFeeRate":"0.00045","marginTiers":[{"notionalCapUsd":5000000,"imrBps":250,"mmrBps":125},{"imrBps":500,"mmrBps":250}]}]}}""",
+            )
             path.endsWith("/objects/obj_1") -> json(
                 """{"success":true,"data":{"object":{"id":"obj_1","realmId":"rlm_test","path":"/exchanges/main","type":"exchange","denomination":"USD","status":"active","metadata":null,"deletedAt":null,"systemOwned":false,"createdAt":"2026-11-30T09:00:00Z","updatedAt":"2026-11-30T09:00:00Z"},"operations":[],"events":[],"deltas":[],"balances":[]}}""",
             )
