@@ -150,6 +150,13 @@ class MovesAnyTest {
         service.checkOwnerAction(relayed.copy(expect = service.legs[2].expect), hl)
     }
 
+    @Test fun aStoppedMoveSaysWhatItOffers() {
+        assertEquals(listOf("finish"), fixture<FundingV9MoveAdmission>("admission-stopped.json").operation.move!!.offers)
+        assertNull(fixture<FundingV9MoveAdmission>("admission-waiting.json").operation.move!!.offers)
+        assertEquals(listOf("finish"), fixture<WalletFundingOperation>("wallet-operation.json").move!!.offers)
+        assertEquals(listOf("finish", "move_back", "split"), arcaJson.decodeFromString<FundingV9MoveState>("""{"offers":["finish","move_back","split"]}""").offers)
+    }
+
     @Test fun aRevision10OwnerActionStillDecodes() {
         val action = arcaJson.decodeFromString<FundingV9AtlasOwnerAction>("""{"request":{"txId":"0x01"},"typedData":{},"notice":"n"}""")
         assertNull(action.legIndex); assertFalse(action.request.isEmpty())

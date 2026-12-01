@@ -195,6 +195,13 @@ public data class FundingV9MoveState(
     val restsIn: FundingV9MoveRestsIn? = null,
     val backOf: String? = null,
     val movedBackBy: String? = null,
+    /**
+     * What a stopped move that has not been moved back offers: `finish` (`finishFundingV9Move`)
+     * and `move_back` (a new move with `backOf`). `["finish"]` alone while the money rests in the
+     * owner's own HyperCore address. Null when absent: the move offers nothing, never both.
+     * Treat a value you do not know as not offered.
+     */
+    val offers: List<String>? = null,
 ) {
     /** A move between any two ends' source, null on the other moves. */
     val fromEnd: FundingV9MoveEnd? get() = FundingV9MoveEnd.fromJson(from)
