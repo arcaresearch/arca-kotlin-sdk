@@ -173,6 +173,19 @@ class MovesAnyTest {
         )) assertThrows(IllegalArgumentException::class.java, { bad.check(hl) }, name)
     }
 
+    @Test fun aShortCreditDeliveredAndALowerExpect() {
+        assertEquals("9950000", fixture<FundingV9MoveAdmission>("admission-completed.json").operation.move!!.deliveredRaw)
+        assertNull(fixture<FundingV9MoveAdmission>("admission-waiting.json").operation.move!!.deliveredRaw)
+        val action = fixture<FundingV9MoveAdmission>("admission-waiting.json").ownerAction!!
+        fun withAmount(amount: String) = action.copy(expect = action.expect!!.copy(amountRaw = amount))
+        quote().checkOwnerAction(withAmount("9980000"), hl)
+        for (amount in listOf("10030001", "0", "", "9.5")) {
+            assertThrows(IllegalArgumentException::class.java, { quote().checkOwnerAction(withAmount(amount), hl) }, amount)
+        }
+        val elsewhere = withAmount("9980000").let { it.copy(expect = it.expect!!.copy(destination = "0x3333333333333333333333333333333333333333")) }
+        assertThrows(IllegalArgumentException::class.java) { quote().checkOwnerAction(elsewhere, hl) }
+    }
+
     @Test fun aRevision10OwnerActionStillDecodes() {
         val action = arcaJson.decodeFromString<FundingV9AtlasOwnerAction>("""{"request":{"txId":"0x01"},"typedData":{},"notice":"n"}""")
         assertNull(action.legIndex); assertFalse(action.request.isEmpty())

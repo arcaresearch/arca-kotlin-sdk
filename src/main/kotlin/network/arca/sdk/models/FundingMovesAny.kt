@@ -212,7 +212,8 @@ public data class FundingV9AnyMoveQuote(
     /**
      * Throws for an owner action that is not this reviewed quote's, for a move from [from]: no
      * `legIndex`, a leg the quote does not sign, an `expect` (its `from` included) that differs
-     * from that leg's, a `document` other than that `expect`'s kind, or an `atlas_transfer` with
+     * from that leg's other than by a lower `amountRaw` (after a short credit later legs move
+     * only what arrived, never more), a `document` other than that `expect`'s kind, or an `atlas_transfer` with
      * no request (the transfer service submits it) paying anyone but [ATLAS_SERVICE_ACCOUNT]. An
      * `atlas_enable_trading` action is accepted only on a leg marked `enableTradingFirst`, with
      * a request and typed data; check it with your existing Enable Trading check. Run it, then
@@ -228,7 +229,10 @@ public data class FundingV9AnyMoveQuote(
             return
         }
         val want = legs[i].expect
-        require(want != null && action.expect == want && action.typedData.isNotEmpty() &&
+        val got = action.expect
+        val atMost = want != null && got != null && got.copy(amountRaw = want.amountRaw) == want &&
+            runCatching { moveRaw(got.amountRaw).let { it.signum() > 0 && it <= moveRaw(want.amountRaw) } }.getOrDefault(false)
+        require(want != null && atMost && action.typedData.isNotEmpty() &&
             (action.document == null || action.document == want.kind)) { "Refused owner action: not the reviewed leg $i" }
         require(want.kind != "atlas_transfer" || action.request.isNotEmpty() || want.destination == ATLAS_SERVICE_ACCOUNT) {
             "Refused owner action: a service-submitted ATLAS transfer to ${want.destination}"

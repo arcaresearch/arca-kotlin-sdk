@@ -202,6 +202,8 @@ public data class FundingV9MoveState(
      * Treat a value you do not know as not offered.
      */
     val offers: List<String>? = null,
+    /** On a completed move: what the destination received, `amountRaw` or up to 1% less when the transfer service delivered short. Show it. */
+    val deliveredRaw: String? = null,
 ) {
     /** A move between any two ends' source, null on the other moves. */
     val fromEnd: FundingV9MoveEnd? get() = FundingV9MoveEnd.fromJson(from)
