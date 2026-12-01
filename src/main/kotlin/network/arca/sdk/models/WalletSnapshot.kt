@@ -354,6 +354,17 @@ public data class WalletFundingOperation(
     val deferredActivationFeeRaw: String? = null,
     val deferredActivationFeeState: String? = null,
     val deferredActivationFeeTrigger: String? = null,
+    /**
+     * A move between any two ends (moves contract revision 11), listed once here whatever its
+     * ends, exactly as its admission carries it (legs, restsIn). The owner action is not in
+     * the snapshot: at stage `waiting_for_signature`, read it with `getFundingV9Move`.
+     */
+    val move: FundingV9MoveState? = null,
+    /**
+     * The waiting leg's owner action, should the snapshot carry it. Contract revision 11 leaves
+     * it out; when null at `waiting_for_signature`, read `getFundingV9Move`.
+     */
+    val ownerAction: FundingV9AtlasOwnerAction? = null,
 ) {
     /** Whether the operation has reached a terminal status. */
     val isTerminal: Boolean get() = status == "succeeded" || status == "failed" || status == "completed"
@@ -505,6 +516,7 @@ public data class WalletSnapshot(
      * Advisory: the quote is the authority. Null while the crossing is not offered. ATLAS is not
      * available yet.
      */
+    @Deprecated("Withdrawn for new apps by moves contract revision 11: use quoteFundingV9AnyMove.")
     val cashRoutes: List<WalletCashRoutePreview>? = null,
     /** Same-wallet ATLAS transfer receipts; separate from legacy operations, moving and totals. */
     val atlasOperations: List<FundingMoveOperation>? = null,
@@ -539,6 +551,7 @@ public data class WalletSnapshot(
  * amounts are micro-units of [currencyIn]; `routeMax*` are `""` when never read, and the maximum
  * is not current after [routeMaxStaleAt].
  */
+@Deprecated("Withdrawn for new apps by moves contract revision 11: use quoteFundingV9AnyMove. Served unchanged until revision 10 apps have moved.")
 @Serializable
 public data class WalletCashRoutePreview(
     val route: String = "",

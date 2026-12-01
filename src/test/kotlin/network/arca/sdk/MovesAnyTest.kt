@@ -1,0 +1,179 @@
+package network.arca.sdk
+
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import network.arca.sdk.internal.arcaJson
+import network.arca.sdk.models.*
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/** Moves contract revision 11, "Moves between any two ends". Fixtures shared with the other SDKs (sdk/testdata/moves-any). */
+class MovesAnyTest {
+    private fun raw(name: String) = File("../testdata/moves-any/$name").readText()
+    private inline fun <reified T> fixture(name: String): T = arcaJson.decodeFromString(raw(name))
+    private val hl = FundingV9MoveEnd.trading("hyperliquid", "obj_hl")
+    private val atlas = FundingV9MoveEnd.trading("gll", "obj_at")
+    private fun quote() = fixture<FundingV9AnyMoveQuote>("quote.json")
+    private fun FundingV9AnyMoveQuote.leg(i: Int, change: (FundingV9MoveQuoteLeg) -> FundingV9MoveQuoteLeg) =
+        copy(legs = legs.mapIndexed { j, l -> if (j == i) change(l) else l })
+    private fun FundingV9MoveQuoteLeg.expect(change: (FundingV9MoveLegExpect) -> FundingV9MoveLegExpect) = copy(expect = change(expect!!))
+
+    @Test fun theQuoteReadsTheContractExample() {
+        val q = quote()
+        assertEquals("1000000", q.fee.oneTimeSetupRaw)
+        assertEquals(listOf(3L, 30L, 1800L), listOf(q.signatures.toLong(), q.typicalSeconds, q.maxSeconds))
+        val r = q.request("req-1", hl, atlas)
+        assertEquals("1030000", r.feeRaw); assertEquals(1796001660L, r.quoteExpiresAt); assertNull(r.backOf)
+    }
+
+    @Test fun anOlderServerQuoteDecodesAndIsNotActedOn() {
+        val q = fixture<FundingV9AnyMoveQuote>("quote-older-server.json")
+        assertEquals("", q.fee.amountRaw); assertEquals(0, q.signatures); assertTrue(q.legs.isEmpty())
+        assertThrows(IllegalArgumentException::class.java) { q.request("req", FundingV9MoveEnd.CASH, atlas) }
+    }
+
+    @Test fun theRequestRefusesInconsistentTermsAndEnds() {
+        val q = quote()
+        for ((name, bad) in mapOf(
+            "debit" to q.copy(debitRaw = "10000000"),
+            "setup above fee" to q.copy(fee = FundingV9MoveFee("1030000", "2000000")),
+            "above max" to q.copy(maxRaw = "9000000"),
+            "no expiry" to q.copy(expiresAt = 0),
+            "no legs" to q.copy(legs = emptyList()),
+        )) assertThrows(IllegalArgumentException::class.java, { bad.request("req", hl, atlas) }, name)
+        for ((from, to) in listOf(FundingV9MoveEnd.CASH to FundingV9MoveEnd.CASH, atlas to atlas,
+            FundingV9MoveEnd.CASH to FundingV9MoveEnd.trading("hyperevm", "obj_x"), FundingV9MoveEnd.CASH to FundingV9MoveEnd.trading("hyperliquid", ""),
+            FundingV9MoveEnd("cash", venue = "gll") to atlas)) {
+            assertThrows(IllegalArgumentException::class.java) { q.request("req", from, to) }
+        }
+    }
+
+    @Test fun theSolverLegIsBackstopped() {
+        val q = quote()
+        q.check()
+        val cases = mapOf(
+            "another solver" to q.leg(1) { it.expect { e -> e.copy(destination = "0x3333333333333333333333333333333333333333") } },
+            "pin in mixed case" to q.leg(1) { it.expect { e -> e.copy(destination = "0xB070aee25ce435e3c6cbfd2376639f7e23358ecf") } },
+            "less than the amount" to q.leg(1) { it.copy(sendRaw = "9999999").expect { e -> e.copy(amountRaw = "9999999") } },
+            "setup spent" to q.leg(1) { it.copy(sendRaw = "10030001").expect { e -> e.copy(amountRaw = "10030001") } },
+            "SendAsset amount" to q.leg(1) { it.expect { e -> e.copy(amountRaw = "10000000") } },
+            "no expect" to q.leg(2) { it.copy(expect = null) },
+            "unknown kind" to q.leg(0) { it.expect { e -> e.copy(kind = "permit") } },
+            "signature count" to q.copy(signatures = 2),
+            "out of order" to q.leg(0) { it.copy(index = 1) },
+            "unknown signer" to q.leg(0) { it.copy(signer = "arca") },
+            "above the debit" to q.leg(0) { it.copy(sendRaw = "11030001") },
+        )
+        for ((name, bad) in cases) {
+            assertThrows(IllegalArgumentException::class.java, { bad.check() }, name)
+            assertThrows(IllegalArgumentException::class.java, { bad.request("req", hl, atlas) }, name)
+        }
+    }
+
+    @Test fun theAdmissionReadsLegsOwnerActionAndStop() {
+        val waiting = fixture<FundingV9MoveAdmission>("admission-waiting.json")
+        assertEquals(FundingV9MoveStages.WAITING_FOR_SIGNATURE, waiting.operation.stage)
+        val move = waiting.operation.move!!
+        assertEquals("", move.route); assertEquals(hl, move.fromEnd); assertEquals(atlas, move.toEnd)
+        assertEquals(listOf("you", "you", "your ATLAS wallet"), move.legs!!.map { it.signer })
+        val action = waiting.ownerAction!!
+        assertEquals(0, action.legIndex); assertTrue(action.request.isEmpty())
+        quote().checkOwnerAction(action)
+        assertThrows(IllegalArgumentException::class.java) { quote().checkOwnerAction(action.copy(legIndex = 1)) }
+        assertThrows(IllegalArgumentException::class.java) { quote().checkOwnerAction(action.copy(expect = action.expect!!.copy(amountRaw = "11030001"))) }
+        assertThrows(IllegalArgumentException::class.java) { quote().checkOwnerAction(action.copy(legIndex = null)) }
+
+        val stopped = fixture<FundingV9MoveAdmission>("admission-stopped.json")
+        assertEquals("stopped", stopped.operation.status)
+        assertEquals("your_wallet", stopped.operation.move!!.restsIn!!.place)
+        assertNull(stopped.ownerAction)
+
+        val row = fixture<WalletFundingOperation>("wallet-operation.json")
+        assertEquals(3, row.move!!.legs!!.size); assertEquals("11030000", row.move!!.restsIn!!.amountRaw)
+    }
+
+    @Test fun aWaitingRowReadsWhole() {
+        val row = fixture<WalletFundingOperation>("wallet-operation-waiting.json")
+        assertEquals("10030000", row.move!!.legs!![1].sendRaw)
+        assertEquals(FundingV9AnyMoveQuote.SOLVER_ADDRESS, row.move!!.legs!![1].expect!!.destination)
+        assertEquals(0, row.ownerAction!!.legIndex)
+        quote().checkOwnerAction(row.ownerAction!!)
+        val bare = fixture<WalletFundingOperation>("wallet-operation.json")
+        assertNull(bare.ownerAction); assertNull(bare.move!!.legs!![0].expect)
+    }
+
+    @Test fun aRevision10OwnerActionStillDecodes() {
+        val action = arcaJson.decodeFromString<FundingV9AtlasOwnerAction>("""{"request":{"txId":"0x01"},"typedData":{},"notice":"n"}""")
+        assertNull(action.legIndex); assertFalse(action.request.isEmpty())
+    }
+
+    private fun response(data: String) = MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json")
+        .setBody("""{"success":true,"data":$data}""")
+    private fun body(server: MockWebServer): Pair<String, JsonObject> = server.takeRequest(2, TimeUnit.SECONDS)!!.let {
+        it.requestUrl!!.encodedPath to arcaJson.parseToJsonElement(it.body.readUtf8()).jsonObject
+    }
+    private fun JsonElement?.string() = (this as? JsonPrimitive)?.content
+
+    @Test fun theRoutesSendTheContractBodies(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val sdk = Arca(token = "test", realmId = "rlm_test", baseUrl = server.url("/").toString())
+            try {
+                val base = "/api/v1/custody/v9/funding/moves"
+                val id = "opr_01jfmoveany0000000000000"
+                server.enqueue(response(raw("quote.json")))
+                val q = sdk.quoteFundingV9AnyMove(FundingV9AnyMoveQuoteRequest(hl, atlas, "10000000"))
+                val (quotePath, quoteBody) = body(server)
+                assertEquals("$base/quote", quotePath); assertEquals("any", quoteBody["ends"].string()); assertEquals("rlm_test", quoteBody["realmId"].string())
+                assertEquals("hyperliquid", quoteBody["from"]!!.jsonObject["venue"].string())
+
+                val request = q.request("req-1", hl, atlas)
+                server.enqueue(response(raw("admission-waiting.json")))
+                assertEquals(0, sdk.createFundingV9AnyMove(request).ownerAction!!.legIndex)
+                val (createPath, create) = body(server)
+                assertEquals(base, createPath); assertEquals("1030000", create["feeRaw"].string()); assertEquals("any", create["ends"].string())
+                assertNull(create["backOf"]); assertNull(create["fromArcaId"])
+
+                server.enqueue(response(raw("admission-waiting.json")))
+                sdk.submitFundingV9MoveLegSignature(id, 0, "0xsig")
+                val (signPath, sign) = body(server)
+                assertEquals("$base/$id/signature", signPath); assertEquals(0, sign["legIndex"]!!.jsonPrimitive.int); assertNull(sign["txId"])
+
+                server.enqueue(response(raw("admission-stopped.json")))
+                sdk.finishFundingV9Move(id)
+                val (finishPath, finish) = body(server)
+                assertEquals("$base/$id/finish", finishPath); assertEquals(setOf("realmId"), finish.keys)
+
+                server.enqueue(response(raw("admission-stopped.json")))
+                sdk.createFundingV9AnyMove(q.request("req-back", FundingV9MoveEnd.trading("hyperliquid", "obj_hl2"), hl, backOf = id))
+                assertEquals(id, body(server).second["backOf"].string())
+
+                server.enqueue(response("""{"status":"retired","requestId":"req-1","operationId":"$id"}"""))
+                assertEquals("retired", sdk.retireFundingV9AnyMove(request).status)
+                assertEquals("any", body(server).second["ends"].string())
+
+                server.enqueue(response(raw("admission-stopped.json")))
+                assertThrows(IllegalArgumentException::class.java) { runBlocking { sdk.finishFundingV9Move("opr_other") } }
+                assertThrows(IllegalArgumentException::class.java) { runBlocking { sdk.submitFundingV9MoveLegSignature(id, -1, "0xsig") } }
+                assertThrows(IllegalArgumentException::class.java) {
+                    runBlocking { sdk.quoteFundingV9AnyMove(FundingV9AnyMoveQuoteRequest(FundingV9MoveEnd.CASH, FundingV9MoveEnd.CASH)) }
+                }
+                assertEquals("""{"kind":"cash"}""", arcaJson.encodeToString(FundingV9MoveEnd.serializer(), FundingV9MoveEnd.CASH))
+            } finally { sdk.close() }
+        }
+    }
+}

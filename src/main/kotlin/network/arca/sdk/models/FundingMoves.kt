@@ -89,7 +89,20 @@ public data class FundingV9MoveRequest(
 
 /** Preserve every signed field as structured JSON; this model does not authorize signing. */
 @Serializable
-public data class FundingV9AtlasOwnerAction(val request: JsonObject, val typedData: JsonObject, val notice: String = "")
+public data class FundingV9AtlasOwnerAction(
+    /** Empty on a leg of a move between any two ends, which carries no request. */
+    val request: JsonObject = JsonObject(emptyMap()),
+    val typedData: JsonObject = JsonObject(emptyMap()),
+    val notice: String = "",
+    /**
+     * The leg of a move between any two ends (moves contract revision 11) this signature
+     * answers; null on the other moves. [typedData] is what that leg's signer signs: a V9
+     * Move, the transfer service's SendAsset, or an ATLAS transfer.
+     */
+    val legIndex: Int? = null,
+    /** That leg's expected document from the quote (check with [FundingV9AnyMoveQuote.checkOwnerAction]). */
+    val expect: FundingV9MoveLegExpect? = null,
+)
 
 @Serializable
 public data class FundingV9AtlasMoveEnd(
@@ -136,7 +149,8 @@ public data class FundingV9MoveConsent(val proposalId: String, val attempt: Int,
 /** Account records stay structured and lossless; [atlas] carries ATLAS end identity. */
 @Serializable
 public data class FundingV9MoveState(
-    val route: String,
+    /** `""` on a move between any two ends, which has no route. */
+    val route: String = "",
     val from: JsonObject? = null,
     val to: JsonObject? = null,
     val amountRaw: String = "",
@@ -160,7 +174,25 @@ public data class FundingV9MoveState(
     val setupDeadline: Long? = null,
     val consent: FundingV9MoveConsent? = null,
     val atlas: FundingV9AtlasMoveState? = null,
-)
+    /**
+     * A move between any two ends (moves contract revision 11) carries these instead of
+     * [route], the activation fields and [steps]. Its [from] and [to] are end objects; read
+     * them with [fromEnd] and [toEnd]. [legs] lists its steps in order; [restsIn] is set once
+     * it is stopped. [backOf] is set on a Move back, [movedBackBy] on a move moved back.
+     */
+    val fee: FundingV9MoveFee? = null,
+    val typicalSeconds: Long? = null,
+    val maxSeconds: Long? = null,
+    val legs: List<FundingV9MoveLeg>? = null,
+    val restsIn: FundingV9MoveRestsIn? = null,
+    val backOf: String? = null,
+    val movedBackBy: String? = null,
+) {
+    /** A move between any two ends' source, null on the other moves. */
+    val fromEnd: FundingV9MoveEnd? get() = FundingV9MoveEnd.fromJson(from)
+    /** A move between any two ends' destination, null on the other moves. */
+    val toEnd: FundingV9MoveEnd? get() = FundingV9MoveEnd.fromJson(to)
+}
 
 /**
  * The full funding operation envelope, separate from compact legacy wallet operations.
