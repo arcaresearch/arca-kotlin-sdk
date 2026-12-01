@@ -64,7 +64,7 @@ class MovesAnyTest {
 
     @Test fun theSolverLegIsBackstopped() {
         val q = quote()
-        q.check()
+        q.check(hl)
         val cases = mapOf(
             "another solver" to q.leg(1) { it.expect { e -> e.copy(destination = "0x3333333333333333333333333333333333333333") } },
             "pin in mixed case" to q.leg(1) { it.expect { e -> e.copy(destination = "0xB070aee25ce435e3c6cbfd2376639f7e23358ecf") } },
@@ -77,9 +77,11 @@ class MovesAnyTest {
             "out of order" to q.leg(0) { it.copy(index = 1) },
             "unknown signer" to q.leg(0) { it.copy(signer = "arca") },
             "above the debit" to q.leg(0) { it.copy(sendRaw = "11030001") },
+            "V9 Move from another account" to q.leg(0) { it.expect { e -> e.copy(from = e.from.copy(arcaId = "obj_other")) } },
+            "V9 Move with no local id" to q.leg(0) { it.expect { e -> e.copy(from = e.from.copy(localId = "")) } },
         )
         for ((name, bad) in cases) {
-            assertThrows(IllegalArgumentException::class.java, { bad.check() }, name)
+            assertThrows(IllegalArgumentException::class.java, { bad.check(hl) }, name)
             assertThrows(IllegalArgumentException::class.java, { bad.request("req", hl, atlas) }, name)
         }
     }
@@ -92,10 +94,15 @@ class MovesAnyTest {
         assertEquals(listOf("you", "you", "your ATLAS wallet"), move.legs!!.map { it.signer })
         val action = waiting.ownerAction!!
         assertEquals(0, action.legIndex); assertTrue(action.request.isEmpty())
-        quote().checkOwnerAction(action)
-        assertThrows(IllegalArgumentException::class.java) { quote().checkOwnerAction(action.copy(legIndex = 1)) }
-        assertThrows(IllegalArgumentException::class.java) { quote().checkOwnerAction(action.copy(expect = action.expect!!.copy(amountRaw = "11030001"))) }
-        assertThrows(IllegalArgumentException::class.java) { quote().checkOwnerAction(action.copy(legIndex = null)) }
+        quote().checkOwnerAction(action, hl)
+        assertThrows(IllegalArgumentException::class.java) { quote().checkOwnerAction(action.copy(legIndex = 1), hl) }
+        assertThrows(IllegalArgumentException::class.java) { quote().checkOwnerAction(action.copy(expect = action.expect!!.copy(amountRaw = "11030001")), hl) }
+        assertThrows(IllegalArgumentException::class.java) { quote().checkOwnerAction(action.copy(legIndex = null), hl) }
+        assertThrows(IllegalArgumentException::class.java) {
+            quote().checkOwnerAction(action.copy(expect = action.expect!!.copy(from = action.expect!!.from.copy(localId = "0x08"))), hl)
+        }
+        assertThrows(IllegalArgumentException::class.java) { quote().checkOwnerAction(action, FundingV9MoveEnd.trading("hyperliquid", "obj_other")) }
+        assertEquals("obj_hl", action.expect!!.from.arcaId)
 
         val stopped = fixture<FundingV9MoveAdmission>("admission-stopped.json")
         assertEquals("stopped", stopped.operation.status)
@@ -111,7 +118,7 @@ class MovesAnyTest {
         assertEquals("10030000", row.move!!.legs!![1].sendRaw)
         assertEquals(FundingV9AnyMoveQuote.SOLVER_ADDRESS, row.move!!.legs!![1].expect!!.destination)
         assertEquals(0, row.ownerAction!!.legIndex)
-        quote().checkOwnerAction(row.ownerAction!!)
+        quote().checkOwnerAction(row.ownerAction!!, hl)
         val bare = fixture<WalletFundingOperation>("wallet-operation.json")
         assertNull(bare.ownerAction); assertNull(bare.move!!.legs!![0].expect)
     }
@@ -159,7 +166,7 @@ class MovesAnyTest {
                 assertEquals("$base/$id/finish", finishPath); assertEquals(setOf("realmId"), finish.keys)
 
                 server.enqueue(response(raw("admission-stopped.json")))
-                sdk.createFundingV9AnyMove(q.request("req-back", FundingV9MoveEnd.trading("hyperliquid", "obj_hl2"), hl, backOf = id))
+                sdk.createFundingV9AnyMove(q.request("req-back", hl, FundingV9MoveEnd.trading("hyperliquid", "obj_hl2"), backOf = id))
                 assertEquals(id, body(server).second["backOf"].string())
 
                 server.enqueue(response("""{"status":"retired","requestId":"req-1","operationId":"$id"}"""))

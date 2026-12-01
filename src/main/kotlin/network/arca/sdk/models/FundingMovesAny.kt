@@ -89,7 +89,18 @@ public data class FundingV9MoveLegExpect(
     val destination: String = "",
     val token: String = "",
     val amountRaw: String = "",
+    /** The source the user reviewed (all fields `""` when the server sends none). */
+    val from: FundingV9MoveLegFrom = FundingV9MoveLegFrom(),
 )
+
+/**
+ * A signed leg's source. On a `v9_move`, [arcaId] and [localId]: check the document's
+ * `from.localId` against the local id of the account the app showed by that [arcaId]. On an
+ * `atlas_transfer`, [address], the paying account: check it against the prepared request's
+ * source. Empty on the SendAsset, whose source is the signer's own address.
+ */
+@Serializable
+public data class FundingV9MoveLegFrom(val arcaId: String = "", val localId: String = "", val address: String = "")
 
 /**
  * The price of a move between any two ends. Before the user confirms, show the amount, the
@@ -124,14 +135,16 @@ public data class FundingV9AnyMoveQuote(
     }
 
     /**
-     * Throws for a quote a signing app must not act on: no legs, legs out of order, an
-     * unknown signer, a signed leg with no `expect` or of an unknown kind, a signature count
+     * Throws for a quote for a move from [from] that a signing app must not act on: no legs,
+     * legs out of order, an unknown signer, a signed leg with no `expect` or of an unknown kind,
+     * a `v9_move` leg whose `expect.from` is not the move's source (`arcaId` other than
+     * [from]'s, or no `localId`), a signature count
      * that is not the signed legs', a leg sending more than [debitRaw], and, on the leg that
      * pays the solver, a destination other than [SOLVER_ADDRESS], an `expect.amountRaw` other
      * than `sendRaw`, or `sendRaw` outside `amountRaw ≤ sendRaw ≤ debitRaw − fee.oneTimeSetupRaw`
      * (a better price stays in Cash).
      */
-    public fun check() {
+    public fun check(from: FundingV9MoveEnd) {
         val amount = moveRaw(amountRaw)
         val debit = moveRaw(debitRaw)
         val setup = moveRaw(fee.oneTimeSetupRaw)
@@ -149,6 +162,11 @@ public data class FundingV9AnyMoveQuote(
                 address.matches(e.destination) && e.destination.drop(2).any { it != '0' } && runCatching { moveRaw(e.amountRaw) }.isSuccess) {
                 "Refused move quote: leg $i expected document"
             }
+            if (e.kind == "v9_move") {
+                require(from.kind == "trading" && !from.arcaId.isNullOrEmpty() && e.from.arcaId == from.arcaId && e.from.localId.isNotEmpty()) {
+                    "Refused move quote: leg $i is not from the move's source"
+                }
+            }
             if (e.kind == "hypercore_send_asset") {
                 require(e.destination == SOLVER_ADDRESS && e.amountRaw == leg.sendRaw && send >= amount && send <= debit - setup) {
                     "Refused move quote: leg $i pays the solver outside its bounds"
@@ -159,12 +177,14 @@ public data class FundingV9AnyMoveQuote(
     }
 
     /**
-     * Throws for an owner action that is not this reviewed quote's: no `legIndex`, a leg the
-     * quote does not sign, or an `expect` that differs from that leg's. Run it, then check
-     * `typedData` against `expect` and your own pins, before asking the user to sign.
+     * Throws for an owner action that is not this reviewed quote's, for a move from [from]: no
+     * `legIndex`, a leg the quote does not sign, or an `expect` (its `from` included) that
+     * differs from that leg's. Run it, then check `typedData` against `expect` (and an
+     * `atlas_transfer`'s `request` against `expect.from.address`) and your own pins, before
+     * asking the user to sign.
      */
-    public fun checkOwnerAction(action: FundingV9AtlasOwnerAction) {
-        check()
+    public fun checkOwnerAction(action: FundingV9AtlasOwnerAction, from: FundingV9MoveEnd) {
+        check(from)
         val i = action.legIndex
         require(i != null && i in legs.indices) { "Refused owner action: no such leg" }
         val want = legs[i].expect
@@ -184,7 +204,7 @@ public data class FundingV9AnyMoveQuote(
         val fee = moveRaw(this.fee.amountRaw)
         require(expiresAt > 0 && amount.signum() > 0 && amount >= moveRaw(minimumRaw) && amount <= moveRaw(maxRaw) &&
             moveRaw(this.fee.oneTimeSetupRaw) <= fee && amount + fee == moveRaw(debitRaw)) { "Invalid move quote" }
-        check()
+        check(from)
         return FundingV9AnyMoveRequest(requestId, from, to, amountRaw, this.fee.amountRaw, expiresAt, backOf)
     }
 }
