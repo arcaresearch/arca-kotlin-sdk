@@ -123,6 +123,33 @@ class MovesAnyTest {
         assertNull(bare.ownerAction); assertNull(bare.move!!.legs!![0].expect)
     }
 
+    @Test fun expectedAmountEnableTradingAndServiceTransfers() {
+        val q = quote()
+        assertEquals("10000000", q.expectedRaw)
+        assertThrows(IllegalArgumentException::class.java) { q.copy(expectedRaw = "9999999").check(hl) }
+        val fresh3 = q.leg(1) { it.copy(enableTradingFirst = true) }
+        assertThrows(IllegalArgumentException::class.java) { fresh3.check(hl) }
+        val fresh = fresh3.copy(signatures = 4)
+        fresh.check(hl)
+        val enable = arcaJson.decodeFromString<FundingV9AtlasOwnerAction>(
+            """{"legIndex":1,"document":"atlas_enable_trading","request":{"action":"enableTrading"},"typedData":{"primaryType":"X"},"expiresAt":1796001750}""")
+        assertEquals(1796001750L, enable.expiresAt)
+        fresh.checkOwnerAction(enable, hl)
+        assertThrows(IllegalArgumentException::class.java) { q.checkOwnerAction(enable, hl) }
+        assertThrows(IllegalArgumentException::class.java) { fresh.checkOwnerAction(enable.copy(request = JsonObject(emptyMap())), hl) }
+
+        val waiting = fixture<FundingV9MoveAdmission>("admission-waiting.json").ownerAction!!
+        assertEquals("v9_move", waiting.document)
+        assertThrows(IllegalArgumentException::class.java) { q.checkOwnerAction(waiting.copy(document = "atlas_transfer"), hl) }
+
+        val typed = arcaJson.parseToJsonElement("""{"primaryType":"AtlasTransaction"}""").jsonObject
+        val relayed = FundingV9AtlasOwnerAction(typedData = typed, legIndex = 2, document = "atlas_transfer", expect = q.legs[2].expect)
+        assertThrows(IllegalArgumentException::class.java) { q.checkOwnerAction(relayed, hl) }
+        q.checkOwnerAction(relayed.copy(request = arcaJson.parseToJsonElement("""{"action":"transfer"}""").jsonObject), hl)
+        val service = q.leg(2) { it.expect { e -> e.copy(destination = FundingV9AnyMoveQuote.ATLAS_SERVICE_ACCOUNT) } }
+        service.checkOwnerAction(relayed.copy(expect = service.legs[2].expect), hl)
+    }
+
     @Test fun aRevision10OwnerActionStillDecodes() {
         val action = arcaJson.decodeFromString<FundingV9AtlasOwnerAction>("""{"request":{"txId":"0x01"},"typedData":{},"notice":"n"}""")
         assertNull(action.legIndex); assertFalse(action.request.isEmpty())

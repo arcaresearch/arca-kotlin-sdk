@@ -90,7 +90,7 @@ public data class FundingV9MoveRequest(
 /** Preserve every signed field as structured JSON; this model does not authorize signing. */
 @Serializable
 public data class FundingV9AtlasOwnerAction(
-    /** On a leg of a move between any two ends: present on an `atlas_transfer` leg (verify the pair as for any ATLAS move), empty on the others. */
+    /** On a leg of a move between any two ends: present on an `atlas_transfer` Arca relays (verify the pair as for any ATLAS move) and on Enable Trading, empty otherwise. */
     val request: JsonObject = JsonObject(emptyMap()),
     val typedData: JsonObject = JsonObject(emptyMap()),
     val notice: String = "",
@@ -102,6 +102,14 @@ public data class FundingV9AtlasOwnerAction(
     val legIndex: Int? = null,
     /** That leg's expected document from the quote (check with [FundingV9AnyMoveQuote.checkOwnerAction]). */
     val expect: FundingV9MoveLegExpect? = null,
+    /**
+     * On a leg's owner action: what is signed (`v9_move`, `hypercore_send_asset`,
+     * `atlas_transfer`, or `atlas_enable_trading`, a new ATLAS wallet's Enable Trading on the
+     * same leg, with [request] and no [expect]).
+     */
+    val document: String? = null,
+    /** On a leg's owner action: the Unix second after which Arca no longer accepts the signature (409 `ATLAS_REQUEST_STALE`; read the move again). */
+    val expiresAt: Long? = null,
 )
 
 @Serializable

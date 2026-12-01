@@ -76,6 +76,11 @@ public data class FundingV9MoveQuoteLeg(
     val signer: String = "",
     val sendRaw: String = "",
     val expect: FundingV9MoveLegExpect? = null,
+    /**
+     * A new ATLAS wallet signs the transfer service's Enable Trading on this leg before its
+     * SendAsset: two owner actions in turn on the same leg index, both counted in `signatures`.
+     */
+    val enableTradingFirst: Boolean = false,
 )
 
 /**
@@ -111,7 +116,14 @@ public data class FundingV9MoveLegFrom(val arcaId: String = "", val localId: Str
  */
 @Serializable
 public data class FundingV9AnyMoveQuote(
+    /**
+     * Exactly what the destination receives when Arca's own transfer ends the move; at least
+     * this when a solver's delivery ends it (ATLAS to a Hyperliquid account), which then
+     * delivers up to [expectedRaw].
+     */
     val amountRaw: String = "",
+    /** What the destination is expected to receive; equals [amountRaw] when Arca's own transfer ends the move. `""` from an older server. */
+    val expectedRaw: String = "",
     val currency: String = "",
     val fee: FundingV9MoveFee = FundingV9MoveFee(),
     val debitRaw: String = "",
@@ -131,6 +143,13 @@ public data class FundingV9AnyMoveQuote(
          * Arca pins it too; if it changes, both sides fail closed until a pin update ships.
          */
         public const val SOLVER_ADDRESS: String = "0xb070aee25ce435e3c6cbfd2376639f7e23358ecf"
+        /**
+         * The transfer service's ATLAS account, the only recipient of an ATLAS transfer out of
+         * Main that the service submits itself (whose owner action has no request). Signing
+         * registry revision 7, `atlasServiceTransfers[].toAccounts`. Equal to the solver today
+         * but a separate pin, so the two can diverge.
+         */
+        public const val ATLAS_SERVICE_ACCOUNT: String = "0xb070aee25ce435e3c6cbfd2376639f7e23358ecf"
         private val address = Regex("0x[0-9a-f]{40}")
     }
 
@@ -138,7 +157,8 @@ public data class FundingV9AnyMoveQuote(
      * Throws for a quote for a move from [from] that a signing app must not act on: no legs,
      * legs out of order, an unknown signer, a signed leg with no `expect` or of an unknown kind,
      * a `v9_move` leg whose `expect.from` is not the move's source (`arcaId` other than
-     * [from]'s, or no `localId`), a signature count
+     * [from]'s, or no `localId`), an [expectedRaw] below [amountRaw], a signature count (an
+     * `enableTradingFirst` leg counting twice)
      * that is not the signed legs', a leg sending more than [debitRaw], and, on the leg that
      * pays the solver, a destination other than [SOLVER_ADDRESS], an `expect.amountRaw` other
      * than `sendRaw`, or `sendRaw` outside `amountRaw ≤ sendRaw ≤ debitRaw − fee.oneTimeSetupRaw`
@@ -150,13 +170,14 @@ public data class FundingV9AnyMoveQuote(
         val setup = moveRaw(fee.oneTimeSetupRaw)
         require(setup <= debit) { "Refused move quote: amounts" }
         require(legs.isNotEmpty()) { "Refused move quote: no legs" }
+        if (expectedRaw.isNotEmpty()) require(runCatching { moveRaw(expectedRaw) >= amount }.getOrDefault(false)) { "Refused move quote: expected amount" }
         var signed = 0
         legs.forEachIndexed { i, leg ->
             val send = moveRaw(leg.sendRaw)
             require(leg.index == i && send <= debit) { "Refused move quote: leg $i" }
             if (leg.signer == "none") return@forEachIndexed
             require(leg.signer == "you" || leg.signer == "your ATLAS wallet") { "Refused move quote: leg $i signer" }
-            signed++
+            signed += if (leg.enableTradingFirst) 2 else 1
             val e = leg.expect
             require(e != null && e.kind in listOf("v9_move", "hypercore_send_asset", "atlas_transfer") && e.token.isNotEmpty() &&
                 address.matches(e.destination) && e.destination.drop(2).any { it != '0' } && runCatching { moveRaw(e.amountRaw) }.isSuccess) {
@@ -178,17 +199,28 @@ public data class FundingV9AnyMoveQuote(
 
     /**
      * Throws for an owner action that is not this reviewed quote's, for a move from [from]: no
-     * `legIndex`, a leg the quote does not sign, or an `expect` (its `from` included) that
-     * differs from that leg's. Run it, then check `typedData` against `expect` (and an
-     * `atlas_transfer`'s `request` against `expect.from.address`) and your own pins, before
-     * asking the user to sign.
+     * `legIndex`, a leg the quote does not sign, an `expect` (its `from` included) that differs
+     * from that leg's, a `document` other than that `expect`'s kind, or an `atlas_transfer` with
+     * no request (the transfer service submits it) paying anyone but [ATLAS_SERVICE_ACCOUNT]. An
+     * `atlas_enable_trading` action is accepted only on a leg marked `enableTradingFirst`, with
+     * a request and typed data; check it with your existing Enable Trading check. Run it, then
+     * check `typedData` against `expect` (and an `atlas_transfer`'s `request` against
+     * `expect.from.address`) and your own pins, before asking the user to sign.
      */
     public fun checkOwnerAction(action: FundingV9AtlasOwnerAction, from: FundingV9MoveEnd) {
         check(from)
         val i = action.legIndex
         require(i != null && i in legs.indices) { "Refused owner action: no such leg" }
+        if (action.document == "atlas_enable_trading") {
+            require(legs[i].enableTradingFirst && action.request.isNotEmpty() && action.typedData.isNotEmpty()) { "Refused owner action: no Enable Trading on leg $i" }
+            return
+        }
         val want = legs[i].expect
-        require(want != null && action.expect == want && action.typedData.isNotEmpty()) { "Refused owner action: not the reviewed leg $i" }
+        require(want != null && action.expect == want && action.typedData.isNotEmpty() &&
+            (action.document == null || action.document == want.kind)) { "Refused owner action: not the reviewed leg $i" }
+        require(want.kind != "atlas_transfer" || action.request.isNotEmpty() || want.destination == ATLAS_SERVICE_ACCOUNT) {
+            "Refused owner action: a service-submitted ATLAS transfer to ${want.destination}"
+        }
     }
 
     /**
