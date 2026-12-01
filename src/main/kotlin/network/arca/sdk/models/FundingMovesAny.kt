@@ -77,6 +77,12 @@ public data class FundingV9MoveQuoteLeg(
     val sendRaw: String = "",
     val expect: FundingV9MoveLegExpect? = null,
     /**
+     * Present on a leg that pays the transfer service's solver (the SendAsset, and the ATLAS
+     * transfer to the service's account): what it must deliver, micro-USD. The whole
+     * `amountRaw`, or on Cash to a Hyperliquid account only the shortfall drawn from ATLAS.
+     */
+    val deliverRaw: String? = null,
+    /**
      * A new ATLAS wallet signs the transfer service's Enable Trading on this leg before its
      * SendAsset: two owner actions in turn on the same leg index, both counted in `signatures`.
      */
@@ -159,10 +165,12 @@ public data class FundingV9AnyMoveQuote(
      * a `v9_move` leg whose `expect.from` is not the move's source (`arcaId` other than
      * [from]'s, or no `localId`), an [expectedRaw] below [amountRaw], a signature count (an
      * `enableTradingFirst` leg counting twice)
-     * that is not the signed legs', a leg sending more than [debitRaw], and, on the leg that
-     * pays the solver, a destination other than [SOLVER_ADDRESS], an `expect.amountRaw` other
-     * than `sendRaw`, or `sendRaw` outside `amountRaw ≤ sendRaw ≤ debitRaw − fee.oneTimeSetupRaw`
-     * (a better price stays in Cash).
+     * that is not the signed legs', a leg sending more than [debitRaw], a SendAsset paying
+     * anyone but [SOLVER_ADDRESS] or with an `expect.amountRaw` other than `sendRaw`, and, on
+     * every leg that pays the solver (the SendAsset, and an `atlas_transfer` to
+     * [ATLAS_SERVICE_ACCOUNT]), a `deliverRaw` above [amountRaw] or `sendRaw` outside
+     * `deliverRaw ≤ sendRaw ≤ debitRaw − fee.oneTimeSetupRaw`. With no `deliverRaw` the leg
+     * must deliver [amountRaw] (a better price stays in Cash).
      */
     public fun check(from: FundingV9MoveEnd) {
         val amount = moveRaw(amountRaw)
@@ -189,9 +197,13 @@ public data class FundingV9AnyMoveQuote(
                 }
             }
             if (e.kind == "hypercore_send_asset") {
-                require(e.destination == SOLVER_ADDRESS && e.amountRaw == leg.sendRaw && send >= amount && send <= debit - setup) {
-                    "Refused move quote: leg $i pays the solver outside its bounds"
-                }
+                require(e.destination == SOLVER_ADDRESS && e.amountRaw == leg.sendRaw) { "Refused move quote: leg $i pays another solver" }
+            }
+            if (e.kind == "hypercore_send_asset" || (e.kind == "atlas_transfer" && e.destination == ATLAS_SERVICE_ACCOUNT)) {
+                val deliver = leg.deliverRaw?.takeIf { it.isNotEmpty() }?.let { d ->
+                    runCatching { moveRaw(d) }.getOrNull()?.takeIf { it <= amount } ?: throw IllegalArgumentException("Refused move quote: leg $i delivers more than the amount")
+                } ?: amount
+                require(send >= deliver && send <= debit - setup) { "Refused move quote: leg $i pays the solver outside its bounds" }
             }
         }
         require(signed == signatures) { "Refused move quote: signature count" }

@@ -157,6 +157,22 @@ class MovesAnyTest {
         assertEquals(listOf("finish", "move_back", "split"), arcaJson.decodeFromString<FundingV9MoveState>("""{"offers":["finish","move_back","split"]}""").offers)
     }
 
+    @Test fun everySolverLegIsBounded() {
+        val q = quote()
+        assertEquals("10000000", q.legs[1].deliverRaw)
+        fun solver(send: String, deliver: String?) = q.leg(1) { it.copy(sendRaw = send, deliverRaw = deliver).expect { e -> e.copy(amountRaw = send) } }
+        fun out(send: String, deliver: String?) = q.leg(2) {
+            it.copy(sendRaw = send, deliverRaw = deliver).expect { e -> e.copy(destination = FundingV9AnyMoveQuote.ATLAS_SERVICE_ACCOUNT, amountRaw = send) }
+        }
+        solver("4000000", "4000000").check(hl)
+        out("10030000", "10000000").check(hl)
+        for ((name, bad) in mapOf(
+            "deliver above amount" to solver("10030000", "10000001"), "send below deliver" to solver("3999999", "4000000"),
+            "short send, no deliver" to solver("4000000", null), "deliver not raw" to solver("10030000", "1.5"),
+            "ATLAS-out above the debit less setup" to out("10030001", "10000000"), "ATLAS-out short, no deliver" to out("9999999", null),
+        )) assertThrows(IllegalArgumentException::class.java, { bad.check(hl) }, name)
+    }
+
     @Test fun aRevision10OwnerActionStillDecodes() {
         val action = arcaJson.decodeFromString<FundingV9AtlasOwnerAction>("""{"request":{"txId":"0x01"},"typedData":{},"notice":"n"}""")
         assertNull(action.legIndex); assertFalse(action.request.isEmpty())
