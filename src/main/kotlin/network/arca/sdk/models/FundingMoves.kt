@@ -90,7 +90,7 @@ public data class FundingV9MoveRequest(
 /** Preserve every signed field as structured JSON; this model does not authorize signing. */
 @Serializable
 public data class FundingV9AtlasOwnerAction(
-    /** Empty on a leg of a move between any two ends, which carries no request. */
+    /** On a leg of a move between any two ends: present on an `atlas_transfer` leg (verify the pair as for any ATLAS move), empty on the others. */
     val request: JsonObject = JsonObject(emptyMap()),
     val typedData: JsonObject = JsonObject(emptyMap()),
     val notice: String = "",
