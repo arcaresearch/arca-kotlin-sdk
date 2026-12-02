@@ -62,11 +62,17 @@ public data class FundingV9MoveEnd(
 @Serializable
 public data class FundingV9MoveFee(val amountRaw: String = "", val oneTimeSetupRaw: String = "", val allowanceRaw: String? = null)
 
-/** [amountRaw] is micro-USD, what the destination receives. */
+/**
+ * [amountRaw] is micro-USD, what the destination receives. [debitRaw], in its place, is what
+ * leaves the source with the fees: the quote then answers the `amountRaw` that arrives for it,
+ * and its `debitRaw` is the one asked (a few units under when a solver's price cannot meet it
+ * exactly, never over). Give one of the two.
+ */
 public data class FundingV9AnyMoveQuoteRequest(
     val from: FundingV9MoveEnd,
     val to: FundingV9MoveEnd,
     val amountRaw: String? = null,
+    val debitRaw: String? = null,
 )
 
 /**
@@ -142,6 +148,11 @@ public data class FundingV9AnyMoveQuote(
     val signatures: Int = 0,
     val minimumRaw: String = "",
     val maxRaw: String = "",
+    /**
+     * The most that can leave the source now, fees included: the upper bound of a request's
+     * `debitRaw`, and a Max that takes the fees from what is sent. `""` from an older server.
+     */
+    val maxDebitRaw: String = "",
     val expiresAt: Long = 0,
     /** The move's steps in order; [check] checks them. */
     val legs: List<FundingV9MoveQuoteLeg> = emptyList(),

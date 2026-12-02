@@ -210,6 +210,16 @@ class MovesAnyTest {
                 val (quotePath, quoteBody) = body(server)
                 assertEquals("$base/quote", quotePath); assertEquals("any", quoteBody["ends"].string()); assertEquals("rlm_test", quoteBody["realmId"].string())
                 assertEquals("hyperliquid", quoteBody["from"]!!.jsonObject["venue"].string())
+                assertNull(quoteBody["debitRaw"]); assertEquals("251030000", q.maxDebitRaw)
+
+                // What leaves the source, fees included, in place of what arrives.
+                server.enqueue(response(raw("quote.json")))
+                sdk.quoteFundingV9AnyMove(FundingV9AnyMoveQuoteRequest(hl, atlas, debitRaw = "11030000"))
+                val debitBody = body(server).second
+                assertEquals("11030000", debitBody["debitRaw"].string()); assertNull(debitBody["amountRaw"])
+                assertThrows(IllegalArgumentException::class.java) {
+                    runBlocking { sdk.quoteFundingV9AnyMove(FundingV9AnyMoveQuoteRequest(hl, atlas, "10000000", "11030000")) }
+                }
 
                 val request = q.request("req-1", hl, atlas)
                 server.enqueue(response(raw("admission-waiting.json")))

@@ -35,9 +35,11 @@ private fun anyMovePathId(id: String): String {
  */
 public suspend fun Arca.quoteFundingV9AnyMove(request: FundingV9AnyMoveQuoteRequest): FundingV9AnyMoveQuote {
     FundingV9MoveEnd.validate(request.from, request.to)
+    require(request.amountRaw.isNullOrEmpty() != request.debitRaw.isNullOrEmpty()) { "A move quote takes amountRaw or debitRaw, one of the two" }
     return client.postOnce("$MOVES_PATH/quote", body = buildJsonObject {
         put("realmId", realmId); put("ends", "any"); put("from", endJson(request.from)); put("to", endJson(request.to))
-        request.amountRaw?.let { put("amountRaw", it) }
+        request.amountRaw?.takeIf { it.isNotEmpty() }?.let { put("amountRaw", it) }
+        request.debitRaw?.takeIf { it.isNotEmpty() }?.let { put("debitRaw", it) }
     })
 }
 
