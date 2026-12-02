@@ -158,9 +158,10 @@ public data class FundingV9AnyMoveQuote(
     val legs: List<FundingV9MoveQuoteLeg> = emptyList(),
     /**
      * Why [maxDebitRaw] is less than the source holds, beyond the move's own costs:
-     * [CASH_PART_UNREACHABLE] when Cash's HyperEVM part cannot reach this destination yet (into
-     * an ATLAS account, until the transit route serves the wallet). `""` when all of it can go.
-     * An app says so beside its Max.
+     * [CASH_PART_UNREACHABLE] when a part of Cash cannot reach this destination yet (the HyperEVM
+     * part into an ATLAS account until the transit route serves the wallet, or on a route that
+     * crosses, the other part while it holds less than 1 USDT). `""` when all of it can go. An
+     * app says so beside its Max.
      */
     val maxReason: String = "",
 ) {
