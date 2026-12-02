@@ -156,8 +156,16 @@ public data class FundingV9AnyMoveQuote(
     val expiresAt: Long = 0,
     /** The move's steps in order; [check] checks them. */
     val legs: List<FundingV9MoveQuoteLeg> = emptyList(),
+    /**
+     * Why [maxDebitRaw] is less than the source holds, beyond the move's own costs:
+     * [CASH_PART_UNREACHABLE] when Cash's HyperEVM part cannot reach this destination yet (into
+     * an ATLAS account, until the transit route serves the wallet). `""` when all of it can go.
+     * An app says so beside its Max.
+     */
+    val maxReason: String = "",
 ) {
     public companion object {
+        public const val CASH_PART_UNREACHABLE: String = "cash_part_unreachable"
         /**
          * The transfer service's HyperCore solver, the only destination a
          * `hypercore_send_asset` leg may pay (moves contract revision 11, read 2026-11-30).

@@ -40,6 +40,12 @@ class MovesAnyTest {
         assertEquals("1030000", r.feeRaw); assertEquals(1796001660L, r.quoteExpiresAt); assertNull(r.backOf)
     }
 
+    @Test fun theQuoteSaysWhyItsMaximumIsLessWhenPartOfCashCannotGo() {
+        val short = fixture<FundingV9AnyMoveQuote>("quote-cash-above-atlas-cash.json")
+        assertEquals("10000000", short.maxDebitRaw); assertEquals(FundingV9AnyMoveQuote.CASH_PART_UNREACHABLE, short.maxReason)
+        assertEquals("", quote().maxReason)
+    }
+
     @Test fun anOlderServerQuoteDecodesAndIsNotActedOn() {
         val q = fixture<FundingV9AnyMoveQuote>("quote-older-server.json")
         assertEquals("", q.fee.amountRaw); assertEquals(0, q.signatures); assertTrue(q.legs.isEmpty())
