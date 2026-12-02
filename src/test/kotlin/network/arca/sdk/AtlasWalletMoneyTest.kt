@@ -167,6 +167,50 @@ class AtlasWalletMoneyTest {
         assertEquals("succeeded", change.operationStatus)
     }
 
+    // 2026-12-01, the owner's first deposit to a Polygon deposit address: nothing showed for
+    // the two minutes it took to reach ATLAS. The server lists the deposit in atlasOperations
+    // from the moment it is at the deposit address. It is one arriving leg on Cash and on the
+    // total through every stage, in no figure, and the frame whose Cash includes it retires
+    // the leg and names the rise as that deposit's.
+    @Test
+    fun aDepositOnItsWayToAtlasCashIsArrivingUntilTheCashShowsIt() {
+        var previous: WalletMoney? = null
+        var id: String? = null
+        for (name in listOf("11-atlas-deposit-received", "12-atlas-deposit-in-transit", "13-atlas-deposit-delivered")) {
+            val money = WalletMoney.compose(fixture(name), previous = previous)
+            assertEquals("127630000", money.cash.settledMicro, name)
+            assertEquals("169130000", money.total.settledMicro, name)
+            assertTrue(money.cash.current, name)
+            assertTrue(money.total.current, name)
+            val leg = money.cash.arriving.single()
+            assertEquals("25000000", leg.amountMicro, name)
+            assertEquals("external_to_cash", leg.kind, name)
+            assertEquals(MoneyLegStage.RESERVED, leg.stage, name)
+            assertTrue(leg.counterparty is MoneyCounterparty.External, name)
+            assertEquals(id ?: leg.operationId, leg.operationId, "one deposit, one id through every stage")
+            id = leg.operationId
+            assertTrue(money.cash.inMotion, name)
+            assertEquals("25000000", money.cash.arrivingMicro, name)
+            assertEquals(listOf(leg.operationId), money.total.arriving.map { it.operationId }, name)
+            assertTrue(money.cash.departing.isEmpty() && money.total.departing.isEmpty(), name)
+            assertTrue(money.account("obj_open")!!.arriving.isEmpty(), name)
+            previous = money
+        }
+        val landed = WalletMoney.compose(fixture("14-atlas-deposit-landed"), previous = previous)
+        assertEquals("152630000", landed.cash.settledMicro)
+        assertEquals("194130000", landed.total.settledMicro)
+        assertTrue(landed.cash.current)
+        assertTrue(landed.cash.arriving.isEmpty() && landed.total.arriving.isEmpty())
+        assertFalse(landed.cash.inMotion)
+        for (figure in listOf(landed.cash, landed.total)) {
+            val change = figure.change!!
+            assertEquals(MoneyChange.Cause.Operation(id!!, "external_to_cash"), change.cause)
+            assertEquals("25000000", change.deltaMicro)
+            assertEquals("25000000", change.retired?.amountMicro)
+            assertTrue(change.operationStatus != "failed")
+        }
+    }
+
     @Test
     fun aPredictionNamesAtlasEndsAndTheFrameRetiresIt() {
         val prediction = MoneyPrediction("req-1", "opr_atlas_move", "cash_to_trading", "10000000",
