@@ -104,7 +104,12 @@ public data class WalletAtlasBlock(
  * One ATLAS trading account, set-aside ones included (`state == "set_aside"`).
  * [accountAddress] is empty until the venue has the account; [agentAddress]
  * is Arca's trading key for it, empty until one has been issued. [balances]
- * is null when the account has no figure; [asOf] is the venue's time for them.
+ * is null when the account has no figure. Its `equityMicro` is Arca's ledger
+ * figure: `totalMicro` plus the open profit and loss of the account's
+ * positions at the marks Arca has stored, and `totalMicro` itself with no
+ * position open. [asOf] is the time of the oldest mark that equity used, or,
+ * with no position valued, the venue's time for its reading. [current] is
+ * false when a position could not be valued.
  */
 @Serializable
 public data class WalletAtlasAccount(
