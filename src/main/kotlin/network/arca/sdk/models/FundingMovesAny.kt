@@ -54,9 +54,13 @@ public data class FundingV9MoveEnd(
  * The one fee, in micro-USD: every cost the user pays, summed. Never negative.
  * [oneTimeSetupRaw] is the part that is a one-time setup (HyperCore's 1 USDC account
  * activation on an address's first send), shown on its own line; `"0"` when none.
+ * [allowanceRaw], on a quote that pays the transfer service's solver, is the part that is not
+ * a cost: what the solver is sent above the price read for the quote. The solver delivers for
+ * it, and what arrives above the amount stays with the user at the destination. Null when the
+ * move pays no solver.
  */
 @Serializable
-public data class FundingV9MoveFee(val amountRaw: String = "", val oneTimeSetupRaw: String = "")
+public data class FundingV9MoveFee(val amountRaw: String = "", val oneTimeSetupRaw: String = "", val allowanceRaw: String? = null)
 
 /** [amountRaw] is micro-USD, what the destination receives. */
 public data class FundingV9AnyMoveQuoteRequest(
@@ -253,7 +257,7 @@ public data class FundingV9AnyMoveQuote(
         require(expiresAt > 0 && amount.signum() > 0 && amount >= moveRaw(minimumRaw) && amount <= moveRaw(maxRaw) &&
             moveRaw(this.fee.oneTimeSetupRaw) <= fee && amount + fee == moveRaw(debitRaw)) { "Invalid move quote" }
         check(from)
-        return FundingV9AnyMoveRequest(requestId, from, to, amountRaw, this.fee.amountRaw, expiresAt, backOf)
+        return FundingV9AnyMoveRequest(requestId, from, to, amountRaw, this.fee.amountRaw, expiresAt, backOf, this.fee.oneTimeSetupRaw)
     }
 }
 
@@ -261,7 +265,9 @@ public data class FundingV9AnyMoveQuote(
  * Admits a reviewed quote: [feeRaw] and [quoteExpiresAt] echo its `fee.amountRaw` and
  * `expiresAt`. Keep [requestId] across a lost reply. [backOf] makes it the Move back of a
  * stopped move: [from] is where that move's money rests and [to] its source; a move is moved
- * back once.
+ * back once. [oneTimeSetupRaw] echoes the quote's `fee.oneTimeSetupRaw`: with it, a one-time
+ * setup paid since the review answers `V9_MOVE_QUOTE_CHANGED` instead of a move whose legs are
+ * not the reviewed ones.
  */
 public data class FundingV9AnyMoveRequest(
     val requestId: String,
@@ -271,6 +277,7 @@ public data class FundingV9AnyMoveRequest(
     val feeRaw: String,
     val quoteExpiresAt: Long,
     val backOf: String? = null,
+    val oneTimeSetupRaw: String? = null,
 )
 
 /**

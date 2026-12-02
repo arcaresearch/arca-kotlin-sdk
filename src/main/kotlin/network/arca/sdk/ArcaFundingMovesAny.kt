@@ -15,6 +15,7 @@ private fun Arca.anyMoveBody(r: FundingV9AnyMoveRequest) = buildJsonObject {
     put("from", endJson(r.from)); put("to", endJson(r.to))
     put("amountRaw", r.amountRaw); put("feeRaw", r.feeRaw); put("quoteExpiresAt", r.quoteExpiresAt)
     r.backOf?.let { put("backOf", it) }
+    r.oneTimeSetupRaw?.takeIf { it.isNotEmpty() }?.let { put("oneTimeSetupRaw", it) }
 }
 
 private fun validateAnyMoveRequest(r: FundingV9AnyMoveRequest) {

@@ -216,6 +216,7 @@ class MovesAnyTest {
                 assertEquals(0, sdk.createFundingV9AnyMove(request).ownerAction!!.legIndex)
                 val (createPath, create) = body(server)
                 assertEquals(base, createPath); assertEquals("1030000", create["feeRaw"].string()); assertEquals("any", create["ends"].string())
+                assertEquals("1000000", create["oneTimeSetupRaw"].string())
                 assertNull(create["backOf"]); assertNull(create["fromArcaId"])
 
                 server.enqueue(response(raw("admission-waiting.json")))
