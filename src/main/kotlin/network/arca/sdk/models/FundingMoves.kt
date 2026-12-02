@@ -199,9 +199,11 @@ public data class FundingV9MoveState(
      * What a stopped move that has not been moved back offers: `finish` (`finishFundingV9Move`)
      * and `move_back` (a new move with `backOf`). `["finish"]` alone while the money rests in the
      * owner's own HyperCore address. Null when absent: the move offers nothing, never both.
-     * Treat a value you do not know as not offered.
+     * Empty when it ended in Cash ([ending]). Treat a value you do not know as not offered.
      */
     val offers: List<String>? = null,
+    /** On a stopped move that is over: it failed, with what it did not deliver in the Cash it started from. */
+    val ending: FundingV9MoveEnding? = null,
     /** On a completed move: what the destination received, `amountRaw` or up to 1% less when the transfer service delivered short. Show it. */
     val deliveredRaw: String? = null,
 ) {
@@ -210,6 +212,19 @@ public data class FundingV9MoveState(
     /** A move between any two ends' destination, null on the other moves. */
     val toEnd: FundingV9MoveEnd? get() = FundingV9MoveEnd.fromJson(to)
 }
+
+/**
+ * How a stopped move failed: `failed` when nothing was delivered, `failed_partial` when part was
+ * and stays. It did not arrive, so never show it as done. [remainderRaw] is what did not arrive;
+ * [retry] says it is enough for a new move of that amount, with a fresh quote.
+ */
+@Serializable
+public data class FundingV9MoveEnding(
+    val kind: String,
+    val deliveredRaw: String,
+    val remainderRaw: String,
+    val retry: Boolean,
+)
 
 /**
  * The full funding operation envelope, separate from compact legacy wallet operations.
