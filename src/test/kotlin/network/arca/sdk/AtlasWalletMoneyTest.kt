@@ -168,10 +168,11 @@ class AtlasWalletMoneyTest {
     }
 
     // 2026-12-01, the owner's first deposit to a Polygon deposit address: nothing showed for
-    // the two minutes it took to reach ATLAS. The server lists the deposit in atlasOperations
-    // from the moment it is at the deposit address. It is one arriving leg on Cash and on the
-    // total through every stage, in no figure, and the frame whose Cash includes it retires
-    // the leg and names the rise as that deposit's.
+    // the two minutes it took to reach ATLAS. The deposit is a stored operation from the
+    // moment it is at the deposit address, listed in moving and counted in the wallet's total
+    // from then on. It is one arriving leg, in transit, on Cash and on the total through every
+    // stage; Cash does not hold it until ATLAS credits it. The frame whose Cash includes it
+    // retires the leg and names Cash's rise as that deposit's, and the total is what it was.
     @Test
     fun aDepositOnItsWayToAtlasCashIsArrivingUntilTheCashShowsIt() {
         var previous: WalletMoney? = null
@@ -179,13 +180,13 @@ class AtlasWalletMoneyTest {
         for (name in listOf("11-atlas-deposit-received", "12-atlas-deposit-in-transit", "13-atlas-deposit-delivered")) {
             val money = WalletMoney.compose(fixture(name), previous = previous)
             assertEquals("127630000", money.cash.settledMicro, name)
-            assertEquals("169130000", money.total.settledMicro, name)
+            assertEquals("194130000", money.total.settledMicro, name)
             assertTrue(money.cash.current, name)
             assertTrue(money.total.current, name)
             val leg = money.cash.arriving.single()
             assertEquals("25000000", leg.amountMicro, name)
             assertEquals("external_to_cash", leg.kind, name)
-            assertEquals(MoneyLegStage.RESERVED, leg.stage, name)
+            assertEquals(MoneyLegStage.IN_TRANSIT, leg.stage, name)
             assertTrue(leg.counterparty is MoneyCounterparty.External, name)
             assertEquals(id ?: leg.operationId, leg.operationId, "one deposit, one id through every stage")
             id = leg.operationId
@@ -202,10 +203,11 @@ class AtlasWalletMoneyTest {
         assertTrue(landed.cash.current)
         assertTrue(landed.cash.arriving.isEmpty() && landed.total.arriving.isEmpty())
         assertFalse(landed.cash.inMotion)
-        for (figure in listOf(landed.cash, landed.total)) {
+        // Cash rose by the deposit; the total already counted it.
+        for ((figure, delta) in listOf(landed.cash to "25000000", landed.total to "0")) {
             val change = figure.change!!
             assertEquals(MoneyChange.Cause.Operation(id!!, "external_to_cash"), change.cause)
-            assertEquals("25000000", change.deltaMicro)
+            assertEquals(delta, change.deltaMicro)
             assertEquals("25000000", change.retired?.amountMicro)
             assertTrue(change.operationStatus != "failed")
         }

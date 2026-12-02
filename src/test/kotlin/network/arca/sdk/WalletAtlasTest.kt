@@ -82,7 +82,9 @@ class WalletAtlasTest {
         assertNotNull(with.cashBalances)
         assertNotNull(with.atlas)
         assertNotNull(with.usdTotals)
-        assertEquals(fixture("00-without-atlas"), with.copy(cashBalances = null, atlas = null, usdTotals = null))
+        // The routes between the two Cash accounts come with the Zero side.
+        assertEquals(2, with.cashRoutes?.size)
+        assertEquals(fixture("00-without-atlas"), with.copy(cashBalances = null, atlas = null, usdTotals = null, cashRoutes = null))
     }
 
     @Test
@@ -105,7 +107,11 @@ class WalletAtlasTest {
         assertEquals("125000000", usdt.availableMicro)
         assertEquals("2026-11-29T20:15:03.123000Z", usdt.asOf)
         assertEquals("2026-11-29T20:15:04.123000Z", usdt.readAt)
-        assertEquals("2026-11-29T20:16:03.123000Z", usdt.staleAt)
+        // The amount is the ledger's balance of the Cash object. It does not
+        // age: staleAt is one fixed instant far ahead, on every figure.
+        assertEquals("obj_atlas_cash", usdt.arcaId)
+        assertEquals("2099-12-31T23:59:59.999999Z", usdt.staleAt)
+        assertEquals(usdt.staleAt, snapshot.usdTotals?.staleAt)
         assertTrue(usdt.current)
         // `totals` stays the USDC side alone; the money frame shows Cash as
         // one, both balances at par, from `usdTotals`.
@@ -123,7 +129,7 @@ class WalletAtlasTest {
         assertEquals("gll", atlas.venue)
         assertEquals("USDT", atlas.currency)
         assertEquals("2026-11-29T20:15:04.123000Z", atlas.readAt)
-        assertEquals("2026-11-29T20:16:03.123000Z", atlas.staleAt)
+        assertEquals("2099-12-31T23:59:59.999999Z", atlas.staleAt)
         assertEquals("0xaa", atlas.wallet.address)
         assertEquals("active", atlas.wallet.state)
         assertTrue(atlas.wallet.termsCurrent)
@@ -143,24 +149,36 @@ class WalletAtlasTest {
         assertEquals(WalletAtlasTotals("125000000", "41500000", "166500000", complete = true, current = true), atlas.totals)
     }
 
-    /** No new snapshot is pushed when a reading only ages; the client compares its clock with staleAt. */
+    /**
+     * The client compares its clock with staleAt. A served balance is the ledger's and does not
+     * age, so staleAt is one fixed instant far ahead: three days after the venue last answered
+     * the figure is still current.
+     */
     @Test
     fun aClientTellsStalenessFromStaleAt() {
-        val usdt = fixture("01-atlas-current").cashBalances!![1]
+        val snapshot = fixture("01-atlas-current")
+        val usdt = snapshot.cashBalances!![1]
         val staleAt = Instant.parse(usdt.staleAt)
         fun currentAt(now: Instant) = usdt.current && now.isBefore(staleAt)
+        assertTrue(currentAt(Instant.parse(snapshot.atlas!!.readAt).plusSeconds(3 * 86_400)))
         assertTrue(currentAt(staleAt.minusSeconds(1)))
         assertFalse(currentAt(staleAt))
     }
 
+    /**
+     * 02: the Cash and the open account each hold a balance the USD amount leaves out, so the
+     * ledger could not give either whole. The figures are served, not current, and the totals
+     * they are part of are not complete. Nothing else makes a served balance not current.
+     */
     @Test
-    fun aReadingComposedAfterStaleAtIsServedAndNotCurrent() {
+    fun aBalanceTheLedgerCouldNotGiveWholeIsServedAndNotCurrent() {
         val snapshot = fixture("02-atlas-stale")
         val usdt = snapshot.cashBalances!![1]
         assertFalse(usdt.current)
         assertEquals("125000000", usdt.amountMicro)
+        assertEquals("2099-12-31T23:59:59.999999Z", usdt.staleAt)
         assertFalse(snapshot.atlas!!.totals.current)
-        assertTrue(snapshot.atlas!!.totals.complete)
+        assertFalse(snapshot.atlas!!.totals.complete)
         assertFalse(snapshot.atlas!!.accounts[0].current)
     }
 
