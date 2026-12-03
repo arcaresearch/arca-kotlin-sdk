@@ -10,6 +10,17 @@ times are null, never zero. Treasury liability coverage is unverified until
 product obligations are connected. This route neither funds nor signs anything
 and is not a builder SDK money API. See `documents/admin/concepts.md#funding-dashboard`.
 
+## Admin move trace
+
+After the corresponding platform deployment, `GET /api/v1/admin/moves/{moveId}/trace`
+(optional `realmId`) requires an admin viewer session and returns one V9 move:
+`parent` (or `operation`), `legs` with their stored records and, for an ATLAS →
+Hyperliquid leg, `payouts` HyperCore shows (`claimAdmits`, `bookedFor`), the
+observer's `cursors`, a `timeline`, `findings` and `unread`. `moveId` may be the
+move id, a leg's operation id or the request id. It reads only and is not a
+builder SDK API; `arca admin move trace <id>` prints it. See
+`documents/admin/concepts.md#move-trace`.
+
 
 ## ATLAS funding moves (requires matching platform deployment; venue remains off)
 
