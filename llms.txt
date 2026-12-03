@@ -33,7 +33,9 @@ Wallet snapshots optionally carry `atlasOperations: List<FundingMoveOperation>`
 and `atlasOperationsTruncated` (default false), separate from legacy operations,
 moving and totals. The bounded list places unresolved operations first and recent
 terminal receipts after them (covering same-wallet relayed transfers plus observed
-ATLAS deposits and withdrawals); a missing row, including a truncated list, is not
+ATLAS deposits and withdrawals, and observed transfers between one of the wallet's
+accounts and an ATLAS account Arca does not follow: `kind` "transfer", `origin`
+"observed", the other end "external", which is how a Unifold deposit arrives); a missing row, including a truncated list, is not
 proof of non-admission. Delivery wakes both Cash-bound and pre-Cash wallet streams
 (`atlas-root:<root>`) immediately for the matching recorded ATLAS wallet/root. No
 polling or synthetic completion is added. Cross-venue routing and native execution
