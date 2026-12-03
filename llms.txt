@@ -1,5 +1,16 @@
 # Arca Kotlin SDK — AI Context
 
+## Admin operating funding
+
+After the corresponding platform deployment, `GET /api/v1/admin/funding`
+requires an admin viewer session and returns a no-store, on-demand operating
+reserve snapshot (`rows`, `sourceErrors`, `checkedAt`, `staleAfterSeconds`).
+Amounts are decimal strings in each row's asset; missing balances and observation
+times are null, never zero. Treasury liability coverage is unverified until
+product obligations are connected. This route neither funds nor signs anything
+and is not a builder SDK money API. See `documents/admin/concepts.md#funding-dashboard`.
+
+
 ## ATLAS funding moves (requires matching platform deployment; venue remains off)
 
 `quoteFundingV9Move(FundingV9MoveQuoteRequest)` quotes bounds or a micro-unit amount;
