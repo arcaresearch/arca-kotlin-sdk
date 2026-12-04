@@ -427,6 +427,8 @@ public data class WalletMoney(
         }
 
         internal fun counterparty(endpoint: WalletEndpoint, snapshot: WalletSnapshot): MoneyCounterparty {
+            // The owner's own HyperCore address: the wallet's, never outside it, and not a figure the frame lists.
+            if (endpoint.kind == "your_wallet") return MoneyCounterparty.Unknown(null)
             if (endpoint.isCash && isAtlasCash(endpoint.arcaIdOrNull, endpoint.addressOrNull, snapshot)) return MoneyCounterparty.Cash
             if (endpoint.isCash) {
                 // Only an unqualified local-prediction sentinel implies this wallet.
@@ -480,7 +482,10 @@ public data class WalletMoney(
          * `reserved` leg shows at both ends (the money is still inside its
          * source); an `in_transit` leg shows at its destination when the frame
          * lists it, else at its source (a send on its way out of the wallet);
-         * an `expected` leg shows only at its destination.
+         * an `expected` leg shows only at its destination. A row with a
+         * `destination` (a move between any two ends) is drawn toward it, not
+         * toward its `to`, which may be a place on the way, and never on the
+         * total: both ends are the wallet's.
          */
         internal fun legsByEnd(snapshot: WalletSnapshot): LegsByEnd {
             val out = LegsByEnd()
@@ -489,7 +494,7 @@ public data class WalletMoney(
                 val stage = entry.typedLeg?.let(::stageOf) ?: continue
                 val op = operations[entry.operationId]
                 val fromParty = counterparty(entry.from, snapshot)
-                val toParty = counterparty(entry.to, snapshot)
+                val toParty = counterparty(entry.destination ?: entry.to, snapshot)
                 val departing = MoneyLeg(entry.operationId, op?.requestIdOrNull, entry.kind, MoneyDirection.OUTGOING, stage, entry.amountMicro, toParty, startedAt = op?.createdAt)
                 val arriving = MoneyLeg(entry.operationId, op?.requestIdOrNull, entry.kind, MoneyDirection.INCOMING, stage, entry.amountMicro, fromParty, startedAt = op?.createdAt)
                 when (stage) {
@@ -500,6 +505,7 @@ public data class WalletMoney(
                     MoneyLegStage.IN_TRANSIT -> if (toParty.isListed) place(arriving, toParty, out) else place(departing, fromParty, out)
                     MoneyLegStage.EXPECTED -> place(arriving, toParty, out)
                 }
+                if (entry.destination != null) continue
                 if (toParty.crossesWallet && !fromParty.crossesWallet) appendLeg(out.total.departing, departing)
                 if (fromParty.crossesWallet && !toParty.crossesWallet) appendLeg(out.total.arriving, arriving)
             }

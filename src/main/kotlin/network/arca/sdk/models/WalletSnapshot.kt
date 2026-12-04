@@ -104,6 +104,13 @@ public data class WalletMoving(
     val to: WalletEndpoint = WalletEndpoint(),
     /** Set on a crossing's row only: `USDC` into ATLAS, `USDT` out; [amountMicro] is the sending amount. */
     val currency: String? = null,
+    /**
+     * Set on the row of a move between any two ends (`kind` `move`) while it is under way: where the move is
+     * headed, its own end (Cash, or an account by `arcaId`). [to] may be a place on the way (ATLAS Cash, the
+     * transit account, the owner's own HyperCore address, whose `kind` is `your_wallet`); draw the arrival at
+     * [destination] alone, never on the total. Null on every other row and on a stopped move's.
+     */
+    val destination: WalletEndpoint? = null,
 ) {
     val typedLeg: WalletMovingLeg? get() = WalletMovingLeg.fromWire(leg)
 }

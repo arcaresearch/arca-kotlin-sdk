@@ -264,4 +264,33 @@ class AtlasWalletMoneyTest {
         assertEquals(listOf("15000000000"), departing.map { it.amountMicro }); assertEquals(listOf(MoneyLegStage.RESERVED), departing.map { it.stage })
         assertTrue((money.total.arriving + money.total.departing).none { it.operationId == "opr_crossing" })
     }
+
+    // Production, 2026-12-04: a move from a Hyperliquid account into an ATLAS account had
+    // $2.00 in the owner's own HyperCore address, on its way to ATLAS Cash. Its row named that
+    // address external and its `to` ATLAS Cash, and the money frame drew "+$2.00 arriving" on
+    // Cash and on the total. The row now names the owner's address `your_wallet` and carries
+    // the move's `destination`: the arrival is drawn there alone, never on the total.
+    @Test
+    fun aMoveBetweenAnyTwoEndsArrivesAtItsDestinationAlone() {
+        for (name in listOf("15-any-move-leaving-trading", "16-any-move-in-your-wallet")) {
+            val s = fixture(name)
+            val money = WalletMoney.compose(s)
+            assertEquals("174130000", money.total.settledMicro, name)
+            val arriving = money.account("obj_open")!!.arriving.single()
+            assertEquals(s.moving[0].operationId, arriving.operationId, name)
+            assertEquals("move", arriving.kind, name)
+            assertEquals(MoneyLegStage.IN_TRANSIT, arriving.stage, name)
+            assertEquals("2000000", arriving.amountMicro, name)
+            assertFalse(arriving.counterparty.crossesWallet, name)
+            assertTrue((money.total.arriving + money.total.departing + money.cash.arriving + money.cash.departing).isEmpty(), name)
+            assertTrue(money.account("trading")!!.departing.isEmpty(), name)
+        }
+        assertEquals(MoneyCounterparty.Unknown(null), WalletMoney.compose(fixture("16-any-move-in-your-wallet")).account("obj_open")!!.arriving.single().counterparty)
+        // Stopped in the owner's own address: counted in the total, drawn nowhere.
+        val stopped = WalletMoney.compose(fixture("17-any-move-stopped-in-your-wallet"))
+        assertEquals("174130000", stopped.total.settledMicro)
+        for (f in listOf(stopped.total, stopped.cash, stopped.account("obj_open")!!, stopped.account("trading")!!)) {
+            assertTrue((f.arriving + f.departing).isEmpty())
+        }
+    }
 }
