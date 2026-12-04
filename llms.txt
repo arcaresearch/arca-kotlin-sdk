@@ -537,6 +537,19 @@ moves back to end now and keeps its length (further ahead is 400
 INVALID_PARAM). Points can then start before the `from` you passed, and the
 result's from/to repeat what you passed, so read each point's timestamp.
 
+History and P&L reads are authorized like every other read (2026-12-03;
+before, the routes checked only that the caller was signed in).
+getEquityHistory, getPnlHistory, getPnl and the history half of
+watchEquityChart / watchPnlChart need access to the realm and arca:ReadBalance
+or arca:ReadObject on the path; getPathAggregation needs arca:ReadBalance, with
+or without asOf. A folder path (/users/alice/) is checked as /users/alice/*,
+an exact path as itself, and an object scope (kind = "object", objectId) also
+against that object's own path. Outside the realm: 404 REALM_NOT_FOUND. A
+scoped token outside its paths: 403 FORBIDDEN. An objectId that is not an
+object of the realm: 404 OBJECT_NOT_FOUND. A token meant to read a user's
+folder needs resources that cover what is under it (/users/alice/*), not only
+/users/alice.
+
 getEquityHistory and getPnlHistory are ONE computation — same buckets, same
 marking; P&L history is equity history minus external flows. Every bucket's
 equityUsd is that bucket's cash valued at that bucket's own mids PLUS
