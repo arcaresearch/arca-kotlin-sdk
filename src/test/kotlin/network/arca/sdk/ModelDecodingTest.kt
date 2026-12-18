@@ -1158,6 +1158,23 @@ class ModelDecodingTest {
         assertEquals(1, book.bids.size)
         assertEquals("65000", book.bids[0].price)
         assertEquals(5, book.asks[0].orderCount)
+        assertEquals(false, book.bids[0].grouped)
+    }
+
+    @Test
+    fun simBookResponseDecodesGroupedLevels() {
+        val json = """
+            {
+                "market": "hl:0:BTC",
+                "bids": [{"price": "44502", "size": "7.5", "orderCount": 36},
+                         {"price": "44000", "size": "2954.04", "orderCount": 2024, "grouped": true}],
+                "asks": [{"price": "44503", "size": "5.3", "orderCount": 15}], "time": 1797563312258
+            }
+        """.trimIndent()
+        val book = arcaJson.decodeFromString<SimBookResponse>(json)
+        assertEquals(false, book.bids[0].grouped)
+        assertEquals(true, book.bids[1].grouped)
+        assertEquals(false, book.asks[0].grouped)
     }
 
     // MARK: - SimFill preview

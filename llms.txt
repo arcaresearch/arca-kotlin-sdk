@@ -217,7 +217,7 @@ Mutations return `OperationHandle<R>` (HTTP runs in background):
 | Min order size (UI gating) | arca.getMinOrderSize(market|marketId, price, reduceOnly?, isTrigger?, sizeToMax?) -> MinOrderSize(minSize, minNotionalUsd); ceil to szDecimals; treats any reduce-only as exempt — the venue only exempts an *exact* close, so verify a partial trim clears the floor yourself |
 | Validate order size (advisory) | arca.validateOrderSize(market|marketId, price, size, ...) -> OrderSizeValidation(ok, minSize, minNotionalUsd, reason?) |
 | Market meta | arca.getMarketMeta() / market(id) / resolveMarkets(symbol, opts) |
-| Mids/tickers/book | arca.getMarketMids / getMarketTickers / getOrderBook |
+| Mids/tickers/book | arca.getMarketMids / getMarketTickers / getOrderBook (a SimBookLevel with grouped = true is a price band from the venue's grouped book past the exact levels, size an estimate: depth, not one order) |
 | Projection registry | arca.upsertProjection(name, fields, resources) / getProjection / listProjections / deleteProjection — requires arca:ManageProjection; fields from the bounded catalog equity/realizedValue/unrealizedValue/positions; resources are path patterns ("/users/*") |
 | Projection batched read | arca.getProjectionValuations(name, prefix?, path?, paths?, cursor?, limit?, window?) -> ProjectionValuationsPage (keyset-paginated ProjectedValuation rows; only registered fields + identity are ever present) — requires arca:ReadProjection on the projection NAME |
 | Candles | arca.getCandles(market, interval, options) |

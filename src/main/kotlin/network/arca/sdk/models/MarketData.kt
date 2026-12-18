@@ -125,6 +125,16 @@ public data class SimBookLevel(
     public val price: String,
     public val size: String,
     public val orderCount: Int,
+    /**
+     * True when the level is not one of the venue's exact price levels but a
+     * whole price band from its grouped book, served past the exact levels so
+     * the book reaches far from the mid. [price] is the band's edge farthest
+     * from the mid (a bid band's lowest price, an ask band's highest) and
+     * [size] / [orderCount] estimate what rests in the band beyond the levels
+     * before it. False (absent) on exact levels. Treat a grouped level as
+     * depth, not as a single resting order.
+     */
+    public val grouped: Boolean = false,
 )
 
 @Serializable
