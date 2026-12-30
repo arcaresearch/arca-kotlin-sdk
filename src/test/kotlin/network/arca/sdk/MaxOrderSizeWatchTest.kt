@@ -1,12 +1,15 @@
 package network.arca.sdk
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -22,9 +25,12 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -240,7 +246,67 @@ class MaxOrderSizeWatchTest {
         arca.close()
     }
 
+    // MARK: - Startup
+
+    /**
+     * Gobi's 2026-12-29 report: a ticket waited for prices, then the account,
+     * the market, the asset and the object, one after another. The fake server
+     * answers nothing until all three reads have been asked for, and no price
+     * has arrived either, so a read that waits for anything never shows up.
+     */
+    @Test
+    fun startupReadsDoNotWaitForPricesOrForEachOther() = runBlocking {
+        dispatcher.holdReads = CountDownLatch(3)
+        val arca = makeArca()
+        val watch = async(Dispatchers.Default) { arca.watchMaxOrderSize(startupOptions) }
+        val asked = withContext(Dispatchers.IO) { dispatcher.holdReads!!.await(3, TimeUnit.SECONDS) }
+        assertTrue(asked, "a startup read waited; ${dispatcher.holdReads!!.count} never asked for")
+        arca.ws.injectMessage("""{"type":"mids.snapshot","mids":{"hl:0:BTC":"80000"}}""")
+        val stream = withTimeout(3_000) { watch.await() }
+        assertEquals("0.01", stream.activeAssetData.value?.maintenanceMarginRate)
+        stream.stop()
+        arca.close()
+    }
+
+    @Test
+    fun failedAccountReadIsThrownWithoutWaitingForPrices() = runBlocking {
+        dispatcher.exchangeStateStatus = 404
+        val arca = makeArca()
+        // No price is ever sent.
+        val result = withTimeoutOrNull(3_000) { runCatching { arca.watchMaxOrderSize(startupOptions) } }
+        assertTrue(result?.exceptionOrNull() is ArcaException, "got $result")
+        assertEquals(0, arca.ws.watchMarketDataDiagnostics().value.requestedPriceMarkets,
+            "a failed start must release its price interest")
+        arca.close()
+    }
+
+    @Test
+    fun cancelledStartReleasesItsPriceInterest() = runBlocking {
+        val arca = makeArca()
+        val appPrices = coroutineScope {
+            val prices = async { arca.watchPrices(markets = listOf("hl:0:ADA")) }
+            delay(150)
+            arca.ws.injectMessage("""{"type":"mids.snapshot","mids":{"hl:0:ADA":"0.5"}}""")
+            withTimeout(3_000) { prices.await() }
+        }
+        // Prices open at once from the retained map; the reads are still held.
+        val hold = CountDownLatch(100)
+        dispatcher.holdReads = hold
+        val watch = async(Dispatchers.Default) { runCatching { arca.watchMaxOrderSize(startupOptions) } }
+        delay(300)
+        assertEquals(2, arca.ws.watchMarketDataDiagnostics().value.requestedPriceMarkets)
+        watch.cancelAndJoin()
+        withTimeout(2_000) { arca.ws.watchMarketDataDiagnostics().first { it.requestedPriceMarkets == 1 } }
+        while (hold.count > 0) hold.countDown()
+        appPrices.stop()
+        arca.close()
+    }
+
     // MARK: - Helpers
+
+    private val startupOptions = MaxOrderSizeWatchOptions(
+        objectId = "obj_1", market = "hl:0:BTC", side = OrderSide.BUY, leverage = 5, feeScale = 1.0,
+    )
 
     /**
      * `watchMaxOrderSize` blocks on `watchPrices().ready()` until the first mid
@@ -316,6 +382,10 @@ private class MaxOrderSizeDispatcher : Dispatcher() {
     @Volatile var maintenanceMarginRate = "0.01"
     @Volatile var exchangePricingMode: String? = null
     @Volatile var refreshIntervalMs: Long? = null
+    @Volatile var exchangeStateStatus = 200
+
+    /** Set: each read counts it down and is answered only once it reaches zero. */
+    @Volatile var holdReads: CountDownLatch? = null
 
     /**
      * `markPx` on the active-asset-data response. `"0"` models a market the
@@ -339,8 +409,10 @@ private class MaxOrderSizeDispatcher : Dispatcher() {
             })
         }
         val path = (request.path ?: "").substringBefore("?")
+        holdReads?.let { it.countDown(); it.await(5, TimeUnit.SECONDS) }
         return when {
-            path.endsWith("/exchange/state") -> json(stateBody())
+            path.endsWith("/exchange/state") ->
+                if (exchangeStateStatus == 200) json(stateBody()) else MockResponse().setResponseCode(exchangeStateStatus)
             path.endsWith("/exchange/active-asset-data") -> {
                 aadCount.incrementAndGet()
                 json(activeAssetDataBody())

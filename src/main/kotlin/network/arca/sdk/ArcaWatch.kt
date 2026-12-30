@@ -3,6 +3,9 @@ package network.arca.sdk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
@@ -1104,6 +1107,51 @@ public suspend fun Arca.watchPrices(exchange: String = "sim", markets: List<Stri
 
 // MARK: - watchMaxOrderSize
 
+private class MaxOrderSizeStart(
+    val prices: MarketPriceStream,
+    val exchangeState: ExchangeState,
+    val objectPath: String,
+    val activeAssetData: ActiveAssetData?,
+    val feeScale: Double,
+)
+
+/**
+ * Everything [watchMaxOrderSize] needs before its first value. No read depends
+ * on another's answer, so they run together: one after another, a ticket waited
+ * for the sum of five round trips each time its market, side or leverage changed.
+ */
+private suspend fun Arca.startMaxOrderSize(options: MaxOrderSizeWatchOptions): MaxOrderSizeStart {
+    // A failed read cancels the others and waits for them, so a price stream
+    // that had already opened is here to be stopped.
+    var opened: MarketPriceStream? = null
+    return try {
+        coroutineScope {
+            val prices = async { watchPrices(markets = listOf(options.market)).also { opened = it } }
+            val state = async { getExchangeState(options.objectId) }
+            val detail = async { getObjectDetail(options.objectId) }
+            val asset = async {
+                runCatching {
+                    getActiveAssetData(
+                        objectId = options.objectId,
+                        market = options.market,
+                        applicationFeeTenthsBps = options.builderFeeBps,
+                        leverage = options.leverage,
+                    )
+                }.getOrNull()
+            }
+            val feeScale = async {
+                options.feeScale
+                    ?: runCatching { market(options.market) }.getOrNull()?.feeScale?.takeIf { it > 0 }
+                    ?: 1.0
+            }
+            MaxOrderSizeStart(prices.await(), state.await(), detail.await().`object`.path, asset.await(), feeScale.await())
+        }
+    } catch (error: Throwable) {
+        withContext(NonCancellable) { opened?.stop() }
+        throw error
+    }
+}
+
 /**
  * Subscribe to a live, SDK-derived max order size stream for a coin/side. Uses
  * [getExchangeState] + [watchPrices] and recomputes on price or exchange-state
@@ -1117,25 +1165,18 @@ public suspend fun Arca.watchPrices(exchange: String = "sim", markets: List<Stri
  * `LOADING` and [MaxOrderSizeWatchStream.pendingReason] says which input is
  * missing. Hold sizing controls in a loading state while it is set; an empty
  * rail reads to the user as an empty account.
+ *
+ * The price subscription and the account, object, asset and market reads start
+ * together, so this returns after the slowest of them. A failed account or
+ * object read is thrown without waiting for prices.
  */
 public suspend fun Arca.watchMaxOrderSize(options: MaxOrderSizeWatchOptions): MaxOrderSizeWatchStream {
-    ws.ensureConnected()
-
     val stream = MaxOrderSizeWatchStream()
-    val priceStream = watchPrices(markets = listOf(options.market))
-
-    val initialExchangeState: ExchangeState = try {
-        getExchangeState(options.objectId)
-    } catch (e: Throwable) {
-        priceStream.stop()
-        throw e
-    }
-
-    var resolvedFeeScale = options.feeScale ?: 1.0
-    if (options.feeScale == null) {
-        val scale = runCatching { market(options.market) }.getOrNull()?.feeScale
-        if (scale != null && scale > 0) resolvedFeeScale = scale
-    }
+    val start = startMaxOrderSize(options)
+    val priceStream = start.prices
+    val initialExchangeState = start.exchangeState
+    val objectPath = start.objectPath
+    val resolvedFeeScale = start.feeScale
 
     var mmr: String? = options.maintenanceMarginRate
     var tiers: List<MarginTier>? = null
@@ -1147,14 +1188,7 @@ public suspend fun Arca.watchMaxOrderSize(options: MaxOrderSizeWatchOptions): Ma
     // between a ticket that can size the order and one that waits for a quiet
     // market to print its next mid.
     var seedMark: String? = null
-    runCatching {
-        getActiveAssetData(
-            objectId = options.objectId,
-            market = options.market,
-            applicationFeeTenthsBps = options.builderFeeBps,
-            leverage = options.leverage,
-        )
-    }.getOrNull()?.let { data ->
+    start.activeAssetData?.let { data ->
         if (options.maintenanceMarginRate == null) mmr = data.maintenanceMarginRate
         data.marginTiers?.takeIf { it.isNotEmpty() }?.let { tiers = it }
         val mid = data.markPx.toDoubleOrNull()
@@ -1242,9 +1276,9 @@ public suspend fun Arca.watchMaxOrderSize(options: MaxOrderSizeWatchOptions): Ma
         stream.activeAssetDataMut.value = initial.data
     }
 
-    val detail = try { getObjectDetail(options.objectId) }
-        catch (error: Throwable) { priceStream.stop(); throw error }
-    val objectPath = detail.`object`.path
+    // The server-priced read above swallows its failure, a cancellation included.
+    try { coroutineContext.ensureActive() }
+        catch (error: Throwable) { withContext(NonCancellable) { priceStream.stop() }; throw error }
     ws.watchPath(objectPath)
 
     jobs += scope.launch {

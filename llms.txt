@@ -378,6 +378,11 @@ is empty. A quiet market does not produce this state on its own: the stream
 inherits the retained price snapshot and seeds the selected market's mark from
 the setup `getActiveAssetData` read.
 
+`watchMaxOrderSize` starts its price subscription and its exchange-state, object,
+asset and market reads together and returns after the slowest one (2.26.0). A
+failed exchange-state or object read is thrown without waiting for prices; a
+cancelled call releases its price subscription and throws.
+
 `watchPrices()` returns with `prices.value` populated for **every** subscriber,
 not only the first. The subscription is ref-counted, so the server sends one
 `mids.snapshot` per subscribe; the SDK retains that merged map and replays it to
