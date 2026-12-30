@@ -615,7 +615,10 @@ resize(newSize, path) treats newSize as the new TOTAL order size. On Hyperliquid
 a cancel-replace: the venue cancels the old order id and places a replacement with a NEW
 order id, retaining the cloid; the platform re-correlates later fills/cancels on the
 replacement back to the original placement operation. Any id the order has had, or its
-client order id, still names it for a cancel or a resize. newSize must exceed the
+client order id, still names it for a cancel or a resize. One exception: when part of the
+order may have filled before a resize, a further resize by an earlier id or by the client
+order id is refused with 409 ORDER_FAILED; the message names the id that rests now.
+Resize by that id: newSize is then the total of that order alone. newSize must exceed the
 already-filled quantity (a resize at-or-below the filled amount is rejected). Unsized
 (sizeToMax) whole-position triggers have no size to amend and are rejected.
 
