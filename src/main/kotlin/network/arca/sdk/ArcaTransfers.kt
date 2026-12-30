@@ -50,7 +50,8 @@ public fun Arca.transfer(
  * @param arcaRef Target Arca path.
  * @param amount Amount as decimal string.
  * @param path Optional operation path for idempotency.
- * @param senderAddress Optional sender wallet address (for on-chain matching).
+ * @param senderAddress Optional wallet that will pay. It credits nothing by itself: a live
+ * realm credits a deposit by the response's `depositRef` only.
  */
 public fun Arca.fundAccount(
     arcaRef: String,

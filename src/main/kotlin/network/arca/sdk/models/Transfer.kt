@@ -27,6 +27,23 @@ public data class FundAccountResponse(
     public val tokenAddress: String? = null,
     public val chain: String? = null,
     public val expiresAt: String? = null,
+    /** The isolation boundary the deposit goes into. */
+    public val boundaryId: String? = null,
+    /** `keccak256(boundaryId)`: the `boundary` argument of the pool's deposit call. */
+    public val boundaryKey: String? = null,
+    /**
+     * The `ref` argument of the pool's deposit call. A live realm credits a
+     * deposit by this reference only: money sent without it, or by a plain token
+     * transfer, is credited to nobody.
+     */
+    public val depositRef: String? = null,
+    /**
+     * The whole deposit call for the amount asked, in the shape this pool's
+     * contract takes. Approve [poolAddress] for the amount, then send this as the
+     * data of a transaction to [poolAddress]. Null when the platform pays itself
+     * (development realms).
+     */
+    public val depositData: String? = null,
 ) : OperationResponse {
     override fun withOperation(operation: Operation): FundAccountResponse = copy(operation = operation)
 }

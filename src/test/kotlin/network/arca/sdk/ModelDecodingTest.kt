@@ -1059,10 +1059,14 @@ class ModelDecodingTest {
         val json = """
             {
                 "operation": {"id": "op_01abc", "realmId": "rlm_01def", "path": "/op/deposit/1", "type": "deposit", "state": "pending", "sourceArcaPath": null, "targetArcaPath": "/wallets/main", "input": null, "outcome": null, "actorType": "BUILDER", "actorId": "usr_01xyz", "tokenJti": null, "createdAt": "2026-03-07T10:00:00.000000Z", "updatedAt": "2026-03-07T10:00:00.000000Z"},
-                "poolAddress": "0x1234567890abcdef", "tokenAddress": "0xabcdef1234567890", "chain": "reth", "expiresAt": "2026-03-07T11:00:00.000000Z"
+                "poolAddress": "0x1234567890abcdef", "tokenAddress": "0xabcdef1234567890", "chain": "reth", "expiresAt": "2026-03-07T11:00:00.000000Z",
+                "boundaryId": "bnd_1", "boundaryKey": "0xb1", "depositRef": "0x5ef", "depositData": "0x60f06a44"
             }
         """.trimIndent()
         val response = arcaJson.decodeFromString<FundAccountResponse>(json)
+        assertEquals("0xb1", response.boundaryKey)
+        assertEquals("0x5ef", response.depositRef)
+        assertEquals("0x60f06a44", response.depositData)
         assertEquals(OperationType.DEPOSIT, response.operation.type)
         assertEquals("0x1234567890abcdef", response.poolAddress)
         assertEquals("reth", response.chain)
