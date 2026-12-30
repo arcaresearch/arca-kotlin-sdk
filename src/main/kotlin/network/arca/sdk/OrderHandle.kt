@@ -506,7 +506,7 @@ public class OrderHandle internal constructor(
     }
 
     internal companion object {
-        private fun extractOrderId(outcome: String?, allowStructuredFallback: Boolean = true): String {
+        internal fun extractOrderId(outcome: String?, allowStructuredFallback: Boolean = true): String {
             val raw = outcome?.takeIf { it.isNotEmpty() }
                 ?: throw ArcaException.Unknown("NO_ORDER_ID", "Operation outcome does not contain an order ID", null)
             val parsed = runCatching {

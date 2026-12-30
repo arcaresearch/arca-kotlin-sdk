@@ -33,6 +33,7 @@ import network.arca.sdk.models.Market
 import network.arca.sdk.models.MarketTickersResponse
 import network.arca.sdk.models.MinOrderSize
 import network.arca.sdk.models.Operation
+import network.arca.sdk.models.OperationState
 import network.arca.sdk.models.OperationType
 import network.arca.sdk.models.OrderLimits
 import network.arca.sdk.models.OrderListResponse
@@ -650,16 +651,7 @@ private fun Arca.setPositionTrigger(
             leverageOverride = leverage,
             isolatedOverride = isolated,
         )
-        if (replace) {
-            val existing = findPositionTpslOrders(objectId, market, tpsl.wire)
-            for (order in existing) {
-                cancelOrder(
-                    path = "$path/replace-${order.id.value}",
-                    objectId = objectId,
-                    orderId = order.id.value,
-                ).submitted()
-            }
-        }
+        val replaced = if (replace) findPositionTpslOrders(objectId, market, tpsl.wire) else emptyList()
         // A non-empty `size` makes this a sized partial reduce-only trigger;
         // an empty size keeps the unsized sizeToMax close of the whole position.
         val sized = !(size ?: "").isEmpty()
@@ -689,7 +681,8 @@ private fun Arca.setPositionTrigger(
                 ocoGroupId = ocoGroupId,
             ),
         )
-        client.post<OrderOperationResponse>("/objects/$objectId/exchange/orders", body = body)
+        val response = client.post<OrderOperationResponse>("/objects/$objectId/exchange/orders", body = body)
+        cancelReplacedTriggers(replaced, tpsl, path, objectId, response)
         }
     }
     return OrderHandle(
@@ -699,6 +692,57 @@ private fun Arca.setPositionTrigger(
         placementPath = path,
         deps = makeOrderHandleDeps(capture),
     )
+}
+
+/**
+ * Cancels [old], the triggers a new one replaces, once its placement is
+ * completed; until then, and if it fails, they stay. Skips the new trigger
+ * itself (ATLAS moves a trigger in place, under its old id) and any placed after
+ * it: [response] may answer a repeat of an older request.
+ */
+private suspend fun Arca.cancelReplacedTriggers(
+    old: List<SimOrder>,
+    tpsl: TpslType,
+    path: String,
+    objectId: String,
+    response: OrderOperationResponse,
+): OrderOperationResponse {
+    var placement = response.operation
+    if (old.isEmpty() || (placement.state.isTerminal && placement.state != OperationState.COMPLETED)) return response
+    if (placement.state != OperationState.COMPLETED) placement = waitForSettlement(placement.id.value)
+    val placed = runCatching { OrderHandle.extractOrderId(placement.outcome, allowStructuredFallback = false) }.getOrNull()
+    val placedAt = runCatching { java.time.Instant.parse(placement.createdAt) }.getOrNull()
+    val kept = mutableListOf<String>()
+    for (order in old) {
+        val at = runCatching { java.time.Instant.parse(order.createdAt) }.getOrNull()
+        if (order.id.value == placed || (at != null && placedAt != null && at.isAfter(placedAt))) continue
+        if (placed == null) {
+            kept += order.id.value
+            continue
+        }
+        try {
+            // Each cancel has its own sub-path, so it is its own idempotent operation.
+            val cancel = cancelOrder(
+                path = "$path/replace-${order.id.value}",
+                objectId = objectId,
+                orderId = order.id.value,
+            ).submitted().operation
+            if (cancel.state == OperationState.FAILED) kept += order.id.value
+        } catch (_: ArcaException.NotFound) {
+            continue
+        } catch (_: ArcaException) {
+            kept += order.id.value
+        }
+    }
+    if (kept.isNotEmpty()) {
+        throw ArcaException.Conflict(
+            "TRIGGER_NOT_REPLACED",
+            "The new ${tpsl.wire} trigger is placed (${placed ?: placement.id.value}), but the one it replaces " +
+                "(${kept.joinToString()}) could not be cancelled and may rest beside it. " +
+                "Repeat the call with the same path to cancel it.",
+        )
+    }
+    return response.withOperation(placement)
 }
 
 /**

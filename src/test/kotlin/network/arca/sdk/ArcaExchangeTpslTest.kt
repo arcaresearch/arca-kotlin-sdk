@@ -113,8 +113,48 @@ class ArcaExchangeTpslTest {
 
         arca.setStopLoss(path = "/op/sl/3", objectId = "obj_1", market = "hl:0:BTC", triggerPx = "54000", isolated = false).submitted()
 
-        assertEquals(listOf("ord_old_sl"), dispatcher.deletes)
+        assertEquals(listOf("place", "cancel ord_old_sl"), dispatcher.calls)
         assertEquals(1, dispatcher.posts.size)
+    }
+
+    /** Moves the resting stop ord_old_sl and returns the error, if any. */
+    private suspend fun moveStop(): Throwable? {
+        dispatcher.positionsBody = envelope("""{"positions":[$longBTC],"total":1}""")
+        dispatcher.ordersBody = envelope("""{"orders":[${restingSL("ord_old_sl")}],"total":1}""")
+        return runCatching {
+            makeArca().setStopLoss(path = "/op/sl/moved", objectId = "obj_1", market = "hl:0:BTC", triggerPx = "54000", isolated = false).submitted()
+        }.exceptionOrNull()
+    }
+
+    /** Earlier versions cancelled the old stop first, so a refused new one left the position with none. */
+    @Test
+    fun refusedNewStopLeavesTheOldOne() = runBlocking {
+        dispatcher.placeStatus = 400
+        val error = moveStop()
+        assertTrue(error is ArcaException.Validation, "$error")
+        assertEquals(listOf("place"), dispatcher.calls)
+    }
+
+    @Test
+    fun oldStopThatCannotBeCancelledIsReported() = runBlocking {
+        dispatcher.cancelStatus = 403
+        val error = moveStop()
+        assertEquals("TRIGGER_NOT_REPLACED", (error as? ArcaException.Conflict)?.code, "$error")
+        assertTrue("ord_new" in error!!.message!! && "ord_old_sl" in error.message!!, error.message)
+    }
+
+    @Test
+    fun oldStopAlreadyGoneIsDone() = runBlocking {
+        dispatcher.cancelStatus = 404
+        assertEquals(null, moveStop())
+    }
+
+    /** ATLAS moves a trigger in place: the answer names the one that rested. */
+    @Test
+    fun triggerMovedInPlaceIsNotCancelled() = runBlocking {
+        dispatcher.placedOrderId = "ord_old_sl"
+        assertEquals(null, moveStop())
+        assertEquals(listOf("place"), dispatcher.calls)
     }
 
     @Test
@@ -348,6 +388,14 @@ private class TpslDispatcher : Dispatcher() {
     val posts: MutableList<JsonObject> = Collections.synchronizedList(mutableListOf())
     val deletes: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
+    /** Every write in order: "place" or "cancel <id>". */
+    val calls: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+    /** Refuse with that HTTP status when set. */
+    @Volatile var placeStatus: Int? = null
+    @Volatile var cancelStatus: Int? = null
+    @Volatile var placedOrderId = "ord_new"
+
     private val opEnvelope =
         """{"success":true,"data":{"operation":{"id":"op_1","realmId":"rlm_test","path":"/op/x","type":"order","state":"completed","createdAt":"2026-01-01T00:00:00.000000Z","updatedAt":"2026-01-01T00:00:00.000000Z"}}}"""
 
@@ -359,16 +407,27 @@ private class TpslDispatcher : Dispatcher() {
             method == "GET" && pathOnly.endsWith("/exchange/market/meta") -> json(metaBody)
             method == "GET" && pathOnly.endsWith("/exchange/orders") -> json(ordersBody)
             method == "DELETE" && pathOnly.contains("/exchange/orders/") -> {
-                deletes.add(pathOnly.substringAfter("/exchange/orders/"))
-                json(opEnvelope)
+                val id = pathOnly.substringAfter("/exchange/orders/")
+                deletes.add(id)
+                calls.add("cancel $id")
+                cancelStatus?.let { refusal(if (it == 404) "ORDER_NOT_FOUND" else "FORBIDDEN", it) } ?: json(opEnvelope)
             }
             method == "POST" && pathOnly.endsWith("/exchange/orders") -> {
                 posts.add(arcaJson.parseToJsonElement(request.body.readUtf8()).jsonObject)
-                json(opEnvelope)
+                calls.add("place")
+                placeStatus?.let { refusal("VALIDATION_ERROR", it) } ?: json(
+                    opEnvelope.replace(
+                        "\"state\":\"completed\"",
+                        "\"state\":\"completed\",\"outcome\":\"{\\\"orderId\\\":\\\"$placedOrderId\\\"}\"",
+                    ),
+                )
             }
             else -> json("""{"success":true,"data":{}}""")
         }
     }
+
+    private fun refusal(code: String, status: Int): MockResponse =
+        json("""{"success":false,"error":{"code":"$code","message":"no"}}""").setResponseCode(status)
 
     private fun json(body: String): MockResponse =
         MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json").setBody(body)

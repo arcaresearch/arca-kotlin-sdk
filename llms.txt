@@ -593,6 +593,9 @@ setPositionTpsl stamps one auto-generated ocoGroupId on both legs; when either f
 setPositionTpsl / setStopLoss / setTakeProfit leg closes the WHOLE position by default
 (sizeToMax, Hyperliquid positionTpsl); set a base-unit size for a reduce-only partial
 (min-notional waived) — when sized, setPositionTpsl does NOT auto-link the legs.
+Replacing a trigger (the default) cancels the old one once the new one is accepted, so a
+refused change leaves it; if that cancel fails the call throws Conflict with code
+TRIGGER_NOT_REPLACED and both may rest: repeat it with the same path.
 
 openWithBracket(...) opens a position and attaches its reduce-only TP/SL triggers as a
 linked normalTpsl bracket: one signature links the legs (NOT globally all-or-none — HL
