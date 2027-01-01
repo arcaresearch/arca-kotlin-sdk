@@ -20,8 +20,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.BufferedSink
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -238,7 +240,7 @@ public class ArcaClient(
         for (attempt in 0..MAX_RETRIES) {
             currentCoroutineContext().ensureActive()
             try {
-                return requestOnce(method, path, query, body, deserializer)
+                return requestOnce(method, path, query, body, deserializer, repeating)
             } catch (e: TransientHttpException) {
                 lastError = e.underlying
                 if (attempt == MAX_RETRIES || !repeating.allows(e)) throw e.underlying
@@ -260,17 +262,30 @@ public class ArcaClient(
 
     // MARK: - Single request
 
+    /**
+     * OkHttp sends a request again by itself when a kept connection ends
+     * before the answer. A one-shot body forbids that once the request is on
+     * its way; another address of the host is still tried when no connection
+     * could be made.
+     */
+    private class SentOnce(private val body: RequestBody) : RequestBody() {
+        override fun contentType() = body.contentType()
+        override fun contentLength() = body.contentLength()
+        override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+        override fun isOneShot() = true
+    }
+
     private suspend fun <T> requestOnce(
         method: String,
         path: String,
         query: Map<String, String>?,
         body: JsonElement?,
         deserializer: KSerializer<T>,
+        repeating: RepeatRule,
     ): T {
         val url = buildUrl(path, query)
-        val requestBody = body?.let {
-            it.toString().toRequestBody(JSON_MEDIA_TYPE)
-        }
+        val jsonBody = body?.toString()?.toRequestBody(JSON_MEDIA_TYPE)
+        val requestBody = if (repeating == RepeatRule.NEVER) SentOnce(jsonBody ?: EMPTY_BODY) else jsonBody
         val request = Request.Builder()
             .url(url)
             .header("Content-Type", "application/json")
@@ -484,6 +499,7 @@ public class ArcaClient(
         private const val MAX_RETRIES = 2
         private const val RETRY_DELAY_MS = 1_000L
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
+        private val EMPTY_BODY = ByteArray(0).toRequestBody()
 
         /**
          * Maximum silence on a server-sent-event stream before it is treated

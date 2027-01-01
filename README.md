@@ -193,7 +193,7 @@ try {
 `OperationFailed.message` is the operation's `failureMessage`, which can be shown
 to a person; the raw `outcome` is on `e.operation`.
 
-A read answered 502, 503 or 504 is repeated, at most twice. A mutation is repeated
+A `GET` answered 502, 503 or 504 is repeated, at most twice. A mutation is repeated
 only when it carries an operation path and the answer has no error code. Any other
 mutation is sent once: the first one may have been carried out although its answer
 was lost, so read what became of it before you send it again.

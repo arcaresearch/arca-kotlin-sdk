@@ -10,6 +10,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -121,6 +122,42 @@ class GatewayAnswerTest {
             val error = failureOf(503, coded, call)
             assertEquals(1, sent.size, "$name: an answer with a code stands")
             assertCode(error, name)
+        }
+    }
+
+    /** JSON that is not Arca's error form, as something in front of Arca may send. */
+    @Test
+    fun anAnswerInJsonThatIsNotArcasHasNoErrorCode() {
+        val foreign = listOf("""{"message":"upstream error"}""", """{"error":"upstream error"}""", "[]")
+        for (body in foreign) {
+            val once = failureOf(503, body) { arca.updateIsolatedMargin("obj_1", "hl:0:BTC", "10") }
+            assertEquals(1, sent.size, "$body: a mutation without a path was sent again")
+            assertEquals("HTTP_503", (once as? ArcaException.Unknown)?.code, "$body: $once")
+
+            val repeated = failureOf(503, body) {
+                arca.transfer(path = "/op/1", from = "/a", to = "/b", amount = "10").submitted()
+            }
+            assertEquals(3, sent.size, "$body: the server recognises the path")
+            assertEquals("HTTP_503", (repeated as? ArcaException.Unknown)?.code, "$body: $repeated")
+        }
+    }
+
+    /** OkHttp resends by itself when a connection kept from an earlier request ends under the next one. */
+    @Test
+    fun aMutationWithoutAnOperationPathIsSentOnceWhenAKeptConnectionEnds() {
+        val calls: Map<String, suspend () -> Any> = mapOf(
+            "isolated margin" to { arca.updateIsolatedMargin("obj_1", "hl:0:BTC", "10") },
+            "fund" to { arca.fundAccount("/a", "10").submitted() },
+            "delete" to { arca.client.delete<Probe>("/probe") },
+        )
+        for ((name, call) in calls) {
+            answer = MockResponse().setBody("""{"success":true,"data":{"ok":true}}""")
+            runBlocking { arca.client.get<Probe>("/probe") }
+            sent.clear()
+            answer = MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+            val error = runCatching { runBlocking { call() } }.exceptionOrNull()
+            assertTrue(error is ArcaException.Network, "$name: $error")
+            assertEquals(1, sent.size, "$name was sent again")
         }
     }
 
