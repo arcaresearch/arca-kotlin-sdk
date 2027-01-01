@@ -197,7 +197,7 @@ Mutations return `OperationHandle<R>` (HTTP runs in background):
 | Transfer | arca.transfer(path, from, to, amount) |
 | Move capital between two venues | arca.hopVenues(path, from, to, amount, sign) |
 | Co-sign nonce spendable? | arca.getCosignNonceState(boundaryId, nonce) -> read `.spendable` |
-| Fund (dev) | arca.fundAccount(arcaRef, amount) |
+| Fund (dev) | arca.fundAccount(arcaRef, amount) — at least 0.000001; less is refused with INVALID_AMOUNT |
 | Withdraw (dev) | arca.defundAccount(arcaPath, amount) |
 | Payment link | arca.createPaymentLink(type, arcaRef, amount) -> resp.paymentLink.url |
 | Idempotency nonce | arca.nonce(path) |
