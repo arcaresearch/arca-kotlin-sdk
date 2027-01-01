@@ -117,7 +117,7 @@ public fun Arca.ensurePerpsExchange(
                 operationPath = operationPath,
             ),
         )
-        client.post<CreateArcaObjectResponse>("/objects", body = body)
+        client.post<CreateArcaObjectResponse>("/objects", body = body, operationPath = operationPath)
     }
 
 /** Get exchange account state (equity, margin, positions, orders). */
@@ -321,7 +321,7 @@ public fun Arca.placeOrder(
             ),
         )
         try {
-            client.post<OrderOperationResponse>("/objects/$objectId/exchange/orders", body = body).also { capture.submitted(it.operation, objectId) }
+            client.post<OrderOperationResponse>("/objects/$objectId/exchange/orders", body = body, operationPath = path).also { capture.submitted(it.operation, objectId) }
         } catch (error: Exception) { capture.stop(); throw error }
     }
     return OrderHandle(
@@ -434,6 +434,7 @@ public fun Arca.cancelOrder(
         client.delete<OrderOperationResponse>(
             "/objects/$objectId/exchange/orders/$orderId",
             query = mapOf("realmId" to realm, "path" to path),
+            operationPath = path,
         )
     }
 
@@ -455,7 +456,7 @@ public fun Arca.modifyOrder(
             ModifyOrderBody.serializer(),
             ModifyOrderBody(realmId = realm, path = path, newSize = newSize),
         )
-        client.patch<OrderOperationResponse>("/objects/$objectId/exchange/orders/$orderId", body = body)
+        client.patch<OrderOperationResponse>("/objects/$objectId/exchange/orders/$orderId", body = body, operationPath = path)
     }
 
 /** List positions for an exchange Arca object. */
@@ -528,7 +529,7 @@ public fun Arca.closePosition(
                 isolated = if (effectiveIsolated) true else null,
             ),
         )
-        client.post<OrderOperationResponse>("/objects/$objectId/exchange/orders", body = body)
+        client.post<OrderOperationResponse>("/objects/$objectId/exchange/orders", body = body, operationPath = path)
         }
     }
     return OrderHandle(
@@ -681,7 +682,7 @@ private fun Arca.setPositionTrigger(
                 ocoGroupId = ocoGroupId,
             ),
         )
-        val response = client.post<OrderOperationResponse>("/objects/$objectId/exchange/orders", body = body)
+        val response = client.post<OrderOperationResponse>("/objects/$objectId/exchange/orders", body = body, operationPath = path)
         cancelReplacedTriggers(replaced, tpsl, path, objectId, response)
         }
     }
@@ -921,7 +922,7 @@ public fun Arca.openWithBracket(
     // Every capture installs its collector synchronously before this one POST.
     val batchCall: Deferred<OrderOperationResponse> = scope.async {
         try {
-            val resp: OrderOperationResponse = client.post("/objects/$objectId/exchange/orders/batch", body = body)
+            val resp: OrderOperationResponse = client.post("/objects/$objectId/exchange/orders/batch", body = body, operationPath = path)
             throwIfOperationFailed(resp.operation)
             captures.values.forEach { it.submitted(resp.operation, objectId) }
             resp

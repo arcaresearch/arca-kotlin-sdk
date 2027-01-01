@@ -60,7 +60,7 @@ public fun Arca.placeTwap(
                 slippageBps = slippageBps,
             ),
         )
-        client.post<TwapOperationResponse>("/objects/$exchangeId/exchange/twap", body = body)
+        client.post<TwapOperationResponse>("/objects/$exchangeId/exchange/twap", body = body, operationPath = path)
     }
 
 /**

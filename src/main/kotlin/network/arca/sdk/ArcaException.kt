@@ -91,11 +91,12 @@ public sealed class ArcaException(
 
     /**
      * The operation completed with a non-success terminal state (`failed` or
-     * `expired`). The full [operation] is available for inspection (e.g.
-     * `operation.outcome`).
+     * `expired`). The message is the operation's `failureMessage`, which can be
+     * shown to a person. The full [operation] is available for inspection: its
+     * `id`, its `state`, and the raw `operation.outcome`.
      */
     public class OperationFailed(public val operation: Operation) : ArcaException(
-        "Operation ${operation.id} ${operation.state.wire}: ${operation.outcome ?: operation.state.wire}",
+        operation.failureMessage?.takeIf { it.isNotEmpty() } ?: "This operation could not be completed.",
     )
 
     /**

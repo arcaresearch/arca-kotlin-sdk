@@ -195,7 +195,7 @@ public fun Arca.hopVenues(
                     amount = amount,
                 ),
             )
-            val plain: TransferResponse = client.post("/transfer", body = body)
+            val plain: TransferResponse = client.post("/transfer", body = body, operationPath = path)
             VenueHopResponse(operation = plain.operation)
         } catch (e: ArcaException.CosignRequired) {
             // Only the armed-boundary refusal is recoverable here, and only
