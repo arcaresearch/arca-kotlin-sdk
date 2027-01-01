@@ -152,8 +152,8 @@ Most calls are extension functions on the `Arca` class (`import network.arca.sdk
   Only a mutation with an operation path (`path`, `operationPath`) is repeated, and only when the answer has no
   error code: the server knows the path and answers with the operation that is already there, without starting
   another. `ensureDeleted`, leverage and margin changes, payment links, nonces and co-signed hops are never
-  repeated. Three reads are sent as POST, and once too: `quoteTradingAllocation`, `proposeVenueHop` and the
-  start of an aggregation watch. The exception keeps the server's `code` and `errorId` on these statuses too.
+  repeated. Some reads are sent as POST, and once too: `quoteTradingAllocation`, `proposeVenueHop`, the quote
+  of a wallet move (`quoteFundingV9Move`; ask for a new one) and the start of an aggregation watch. The exception keeps the server's `code` and `errorId` on these statuses too.
   Before you send a mutation without a path again, read what became of it.
 - A repeat that is refused does not say that the first request failed: look the operation up by its path. This
   happens for a production withdrawal confirmed in the browser, because a confirmation counts once (403
