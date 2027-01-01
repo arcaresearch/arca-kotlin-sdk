@@ -42,7 +42,7 @@ public fun Arca.ensureDenominatedArca(
                 operationPath = operationPath,
             ),
         )
-        client.post<CreateArcaObjectResponse>("/objects", body = body)
+        client.post<CreateArcaObjectResponse>("/objects", body = body, operationPath = operationPath)
     }
 
 /**
@@ -70,7 +70,7 @@ public fun Arca.ensureArca(
                 operationPath = operationPath,
             ),
         )
-        client.post<CreateArcaObjectResponse>("/objects", body = body)
+        client.post<CreateArcaObjectResponse>("/objects", body = body, operationPath = operationPath)
     }
 
 /**

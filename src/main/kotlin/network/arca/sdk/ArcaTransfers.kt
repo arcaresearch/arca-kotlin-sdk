@@ -39,7 +39,7 @@ public fun Arca.transfer(
                 feeOverride = feeOverride,
             ),
         )
-        client.post<TransferResponse>("/transfer", body = body)
+        client.post<TransferResponse>("/transfer", body = body, operationPath = path)
     }
 
 /**
@@ -70,7 +70,7 @@ public fun Arca.fundAccount(
                 senderAddress = senderAddress,
             ),
         )
-        client.post<FundAccountResponse>("/fund-account", body = body)
+        client.post<FundAccountResponse>("/fund-account", body = body, operationPath = path)
     }
 
 /**
@@ -99,7 +99,7 @@ public fun Arca.defundAccount(
                 path = path,
             ),
         )
-        client.post<DefundAccountResponse>("/defund-account", body = body)
+        client.post<DefundAccountResponse>("/defund-account", body = body, operationPath = path)
     }
 
 // MARK: - Request Bodies

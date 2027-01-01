@@ -20,8 +20,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.BufferedSink
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -40,9 +42,16 @@ public enum class AuthRefreshTrigger { UNAUTHORIZED, FORBIDDEN }
  * Low-level HTTP client for the Arca API, built on OkHttp + coroutines.
  *
  * Handles bearer-token injection, the standard `{ success, data, error }`
- * envelope, automatic retries for transient `502/503/504` responses, and a
- * single auth-refresh retry (on `401`, and on `403` `FORBIDDEN` /
- * `REALM_SCOPE_MISMATCH`) that refreshes the token via [onUnauthorized].
+ * envelope, and a single auth-refresh retry (on `401`, and on `403`
+ * `FORBIDDEN` / `REALM_SCOPE_MISMATCH`) that refreshes the token via
+ * [onUnauthorized].
+ *
+ * A read answered `502`, `503` or `504` is repeated, at most twice. A mutation
+ * is sent once, because the first one may have been carried out although its
+ * answer was lost. The SDK's own methods repeat one only when it carries an
+ * operation path, by which the server recognises it, and only when the answer
+ * has no error code.
+ *
  * All methods are `suspend` and cancellation-aware; concurrent calls run in
  * parallel.
  */
@@ -77,6 +86,13 @@ public class ArcaClient(
     ): T = requestTyped("POST", path, query, body, serializer())
 
     /**
+     * [post] for a body that carries [operationPath]: the server answers a
+     * second one with the operation of the first. Without a path it is sent once.
+     */
+    internal suspend inline fun <reified T> post(path: String, body: JsonElement, operationPath: String?): T =
+        requestWithAuthRetry("POST", path, null, body, serializer(), RepeatRule.forOperationPath(operationPath))
+
+    /**
      * One transmission: a gateway failure is not resent. An unknown answer is
      * recovered by reading state, never by an automatic replay.
      */
@@ -89,7 +105,7 @@ public class ArcaClient(
     @PublishedApi
     internal suspend fun <T> postOnceTyped(path: String, query: Map<String, String>?, body: JsonElement?, deserializer: KSerializer<T>): T {
         currentCoroutineContext().ensureActive()
-        return requestOnce("POST", path, query, body, deserializer)
+        return requestWithRetry("POST", path, query, body, deserializer, RepeatRule.NEVER)
     }
 
     public suspend inline fun <reified T> patch(
@@ -97,6 +113,10 @@ public class ArcaClient(
         query: Map<String, String>? = null,
         body: JsonElement? = null,
     ): T = requestTyped("PATCH", path, query, body, serializer())
+
+    /** [patch] for a body that carries [operationPath], as the [post] above. */
+    internal suspend inline fun <reified T> patch(path: String, body: JsonElement, operationPath: String?): T =
+        requestWithAuthRetry("PATCH", path, null, body, serializer(), RepeatRule.forOperationPath(operationPath))
 
     public suspend inline fun <reified T> put(
         path: String,
@@ -107,8 +127,13 @@ public class ArcaClient(
     public suspend inline fun <reified T> delete(path: String, query: Map<String, String>? = null): T =
         requestTyped("DELETE", path, query, null, serializer())
 
+    /** [delete] for a query that carries [operationPath], as the [post] above. */
+    internal suspend inline fun <reified T> delete(path: String, query: Map<String, String>, operationPath: String?): T =
+        requestWithAuthRetry("DELETE", path, query, null, serializer(), RepeatRule.forOperationPath(operationPath))
+
     // MARK: - Auth retry wrapper
 
+    /** A read may be repeated; anything else is sent once. */
     @PublishedApi
     internal suspend fun <T> requestTyped(
         method: String,
@@ -116,16 +141,27 @@ public class ArcaClient(
         query: Map<String, String>?,
         body: JsonElement?,
         deserializer: KSerializer<T>,
+    ): T = requestWithAuthRetry(
+        method, path, query, body, deserializer, if (method == "GET") RepeatRule.ALWAYS else RepeatRule.NEVER,
+    )
+
+    internal suspend fun <T> requestWithAuthRetry(
+        method: String,
+        path: String,
+        query: Map<String, String>?,
+        body: JsonElement?,
+        deserializer: KSerializer<T>,
+        repeating: RepeatRule,
     ): T {
         try {
-            return requestWithRetry(method, path, query, body, deserializer)
+            return requestWithRetry(method, path, query, body, deserializer, repeating)
         } catch (e: ArcaException.Unauthorized) {
             val refresh = onUnauthorized
             if (refresh == null) {
                 onAuthError?.invoke(e)
                 throw e
             }
-            return refreshAndRetry(AuthRefreshTrigger.UNAUTHORIZED, refresh, method, path, query, body, deserializer)
+            return refreshAndRetry(AuthRefreshTrigger.UNAUTHORIZED, refresh, method, path, query, body, deserializer, repeating)
         } catch (e: ArcaException.Forbidden) {
             // A 403 on a provider-backed client can mean the cached token is
             // valid but scoped to a different identity than the provider
@@ -133,7 +169,7 @@ public class ArcaClient(
             // Refresh once and retry. Without a provider this is a plain
             // permission denial: rethrow without emitting onAuthError.
             val refresh = onUnauthorized ?: throw e
-            return refreshAndRetry(AuthRefreshTrigger.FORBIDDEN, refresh, method, path, query, body, deserializer)
+            return refreshAndRetry(AuthRefreshTrigger.FORBIDDEN, refresh, method, path, query, body, deserializer, repeating)
         }
     }
 
@@ -145,6 +181,7 @@ public class ArcaClient(
         query: Map<String, String>?,
         body: JsonElement?,
         deserializer: KSerializer<T>,
+        repeating: RepeatRule,
     ): T {
         val status = if (trigger == AuthRefreshTrigger.FORBIDDEN) "403" else "401"
         logger.notice("auth", metadata = mapOf("httpMethod" to method, "path" to path)) {
@@ -152,7 +189,7 @@ public class ArcaClient(
         }
         try {
             currentToken = refresh(trigger)
-            return requestWithRetry(method, path, query, body, deserializer)
+            return requestWithRetry(method, path, query, body, deserializer, repeating)
         } catch (refreshError: Throwable) {
             logger.error("auth", refreshError, mapOf("httpMethod" to method, "path" to path)) {
                 "token refresh failed after $status"
@@ -164,24 +201,52 @@ public class ArcaClient(
 
     // MARK: - Retry logic
 
+    /** Whether a request answered 502, 503 or 504 is sent again. */
+    internal enum class RepeatRule {
+        /** A read: it changes nothing. */
+        ALWAYS,
+
+        /**
+         * A mutation with an operation path. An answer with an error code is
+         * the server's own and stands; one without comes from something
+         * between the client and the server.
+         */
+        UNLESS_CODED,
+
+        /** Any other mutation: a second one may be carried out a second time. */
+        NEVER,
+        ;
+
+        fun allows(failure: TransientHttpException): Boolean = when (this) {
+            ALWAYS -> true
+            UNLESS_CODED -> !failure.coded
+            NEVER -> false
+        }
+
+        companion object {
+            fun forOperationPath(path: String?): RepeatRule = if (path.isNullOrEmpty()) NEVER else UNLESS_CODED
+        }
+    }
+
     private suspend fun <T> requestWithRetry(
         method: String,
         path: String,
         query: Map<String, String>?,
         body: JsonElement?,
         deserializer: KSerializer<T>,
+        repeating: RepeatRule,
     ): T {
         var lastError: Throwable? = null
         for (attempt in 0..MAX_RETRIES) {
             currentCoroutineContext().ensureActive()
             try {
-                return requestOnce(method, path, query, body, deserializer)
+                return requestOnce(method, path, query, body, deserializer, repeating)
             } catch (e: TransientHttpException) {
-                lastError = e
-                if (attempt == MAX_RETRIES) throw e
+                lastError = e.underlying
+                if (attempt == MAX_RETRIES || !repeating.allows(e)) throw e.underlying
                 logger.warning(
                     "network",
-                    e,
+                    e.underlying,
                     mapOf(
                         "httpMethod" to method,
                         "path" to path,
@@ -197,17 +262,30 @@ public class ArcaClient(
 
     // MARK: - Single request
 
+    /**
+     * OkHttp sends a request again by itself when a kept connection ends
+     * before the answer. A one-shot body forbids that once the request is on
+     * its way; another address of the host is still tried when no connection
+     * could be made.
+     */
+    private class SentOnce(private val body: RequestBody) : RequestBody() {
+        override fun contentType() = body.contentType()
+        override fun contentLength() = body.contentLength()
+        override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+        override fun isOneShot() = true
+    }
+
     private suspend fun <T> requestOnce(
         method: String,
         path: String,
         query: Map<String, String>?,
         body: JsonElement?,
         deserializer: KSerializer<T>,
+        repeating: RepeatRule,
     ): T {
         val url = buildUrl(path, query)
-        val requestBody = body?.let {
-            it.toString().toRequestBody(JSON_MEDIA_TYPE)
-        }
+        val jsonBody = body?.toString()?.toRequestBody(JSON_MEDIA_TYPE)
+        val requestBody = if (repeating == RepeatRule.NEVER) SentOnce(jsonBody ?: EMPTY_BODY) else jsonBody
         val request = Request.Builder()
             .url(url)
             .header("Content-Type", "application/json")
@@ -228,10 +306,6 @@ public class ArcaClient(
         val statusCode = response.code
         val bodyString = response.use { it.body?.string() ?: "" }
 
-        if (statusCode in TRANSIENT_STATUSES) {
-            throw TransientHttpException(statusCode)
-        }
-
         logger.debug(
             "network",
             metadata = mapOf("httpMethod" to method, "path" to path, "statusCode" to statusCode.toString()),
@@ -239,10 +313,22 @@ public class ArcaClient(
 
         try {
             return unwrap(bodyString, statusCode, method, path, deserializer)
-        } catch (e: ArcaException.NonJsonResponse) {
-            throw ArcaException.NonJsonResponse(e.statusCode, "[$method $path] ${e.body}")
+        } catch (e: ArcaException) {
+            val coded = statusCode in TRANSIENT_STATUSES && carriesErrorCode(bodyString)
+            val failure = when {
+                e is ArcaException.NonJsonResponse -> ArcaException.NonJsonResponse(e.statusCode, "[$method $path] ${e.body}")
+                // Not Arca's envelope: the status says more than the decoder.
+                statusCode in TRANSIENT_STATUSES && !coded ->
+                    ArcaException.Unknown("HTTP_$statusCode", "Request failed with status $statusCode", null)
+                else -> e
+            }
+            throw if (statusCode in TRANSIENT_STATUSES) TransientHttpException(failure, coded) else failure
         }
     }
+
+    private fun carriesErrorCode(bodyString: String): Boolean =
+        runCatching { arcaJson.decodeFromString(ApiResponse.serializer(JsonElement.serializer()), bodyString) }
+            .getOrNull()?.error != null
 
     // MARK: - Response unwrapping
 
@@ -413,6 +499,7 @@ public class ArcaClient(
         private const val MAX_RETRIES = 2
         private const val RETRY_DELAY_MS = 1_000L
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
+        private val EMPTY_BODY = ByteArray(0).toRequestBody()
 
         /**
          * Maximum silence on a server-sent-event stream before it is treated
@@ -423,9 +510,12 @@ public class ArcaClient(
     }
 }
 
-/** Sentinel error for transient HTTP status codes (502/503/504). */
-internal class TransientHttpException(val statusCode: Int) :
-    Exception("Transient HTTP error: $statusCode")
+/**
+ * An answer with HTTP status 502, 503 or 504. Never thrown to the caller, who
+ * gets [underlying]: the error the answer stands for, with its code when it has
+ * one. [coded] tells whether the answer is the server's own, with an error code.
+ */
+internal class TransientHttpException(val underlying: ArcaException, val coded: Boolean) : Exception(underlying)
 
 /** Bridges an OkHttp [Call] to a cancellation-aware suspend function. */
 internal suspend fun Call.await(): Response = suspendCancellableCoroutine { cont: CancellableContinuation<Response> ->

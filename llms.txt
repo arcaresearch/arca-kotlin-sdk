@@ -145,6 +145,21 @@ Most calls are extension functions on the `Arca` class (`import network.arca.sdk
 - Errors are a sealed `ArcaException`: Validation, Unauthorized, Forbidden, NotFound(code),
   Conflict(code), Internal, Exchange(code), Network(cause), Decoding(cause),
   NonJsonResponse(statusCode, body), OperationFailed(operation), Unknown(code). Branch with `when`.
+- `OperationFailed.message` is the operation's `failureMessage` ("This operation could not be completed."
+  when it has none), so it can be shown to a person. The id, the state and the raw `outcome` are on `operation`.
+- A GET answered 502, 503 or 504 is repeated, at most twice. A mutation is sent once, because the first one
+  may have been carried out although its answer was lost; also when a kept connection ends before the answer.
+  Only a mutation with an operation path (`path`, `operationPath`) is repeated, and only when the answer has no
+  error code: the server knows the path and answers with the operation that is already there, without starting
+  another. `ensureDeleted`, leverage and margin changes, payment links, nonces and co-signed hops are never
+  repeated. Some reads are sent as POST, and once too: `quoteTradingAllocation`, `proposeVenueHop`, the quote
+  of a wallet move (`quoteFundingV9Move`; ask for a new one) and the start of an aggregation watch. The exception keeps the server's `code` and `errorId` on these statuses too.
+  Before you send a mutation without a path again, read what became of it.
+- A repeat that is refused does not say that the first request failed: look the operation up by its path. This
+  happens for a production withdrawal confirmed in the browser, because a confirmation counts once (403
+  `STEP_UP_REPLAY`). A platform without the deployment of January 2027 also refuses a repeated `defundAccount`
+  without a destination address (409 `IDEMPOTENCY_VIOLATION`) and a repeated `placeTwap` that took the
+  account's last place (400 `VALIDATION_ERROR`).
 - Order rejections: a venue refusal is `Conflict` (409) with code NO_LIQUIDITY (empty book — retry or
   use a marketable limit), MARKET_DELISTED, MARKET_NOT_TRADABLE, MARKET_NOT_USDC_COLLATERAL,
   VENUE_RATE_LIMITED (the account's venue request allowance is spent — on Hyperliquid it is earned by
