@@ -967,6 +967,26 @@ class ModelDecodingTest {
         assertEquals("obj_01def", e.envelope.entityId)
     }
 
+    /** The simulated venue leaves out what does not apply: a notice the account, a booking the position. */
+    @Test
+    fun fundingNoticeAndBookingDecode() {
+        fun funding(payload: String) = TypedEvent.from(
+            arcaJson.decodeFromString<RealmEvent>("""{"type": "exchange.funding", "entityId": "obj_01def", "funding": $payload}"""),
+        ).let { assertInstanceOf(TypedEvent.FundingPaymentEvent::class.java, it).payment }
+
+        val notice = funding(
+            """{"market": "hl:0:BTC", "side": "long", "size": "0.5", "price": "65000", "fundingRate": "0.0001", "payment": "-3.25", "source": "accrual", "settled": false}""",
+        )
+        assertEquals(false, notice.settled)
+        assertEquals("", notice.accountId)
+        val booking = funding(
+            """{"accountId": "act_01abc", "market": "hl:0:BTC", "payment": "-9.75", "source": "accrual", "settled": true, "fromSeq": 7, "toSeq": 10}""",
+        )
+        assertEquals(true, booking.settled)
+        assertEquals("-9.75", booking.payment)
+        assertEquals("", booking.side)
+    }
+
     @Test
     fun typedEventFromOperationCreated() {
         val json = """

@@ -192,15 +192,26 @@ public data class SimFill(
     public val isOptimistic: Boolean = false,
 )
 
+/**
+ * The funding of one position, as an `exchange.funding` event carries it.
+ * [payment] is signed: negative means the account paid.
+ *
+ * On the simulated venue [settled] says which of two kinds the event is. `false` is a
+ * notice of one hour's amount; nothing is booked yet, and [accountId] is empty. `true` is
+ * the booking. It can cover several hours, those of earlier notices included, so [side],
+ * [size], [price] and [fundingRate] are empty. Add up one kind or the other, never both.
+ * On other venues [settled] is `null` and the event is the venue's own payment.
+ */
 @Serializable
 public data class FundingPayment(
-    public val accountId: String,
+    public val accountId: String = "",
     public val market: String,
-    public val side: String,
-    public val size: String,
-    public val price: String,
-    public val fundingRate: String,
+    public val side: String = "",
+    public val size: String = "",
+    public val price: String = "",
+    public val fundingRate: String = "",
     public val payment: String,
+    public val settled: Boolean? = null,
 )
 
 @Serializable
